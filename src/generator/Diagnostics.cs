@@ -32,6 +32,9 @@ namespace Serde
         ERR_OrdinalOnSkippedMember = 20,
         ERR_OrdinalOnEnumMember = 21,
         ERR_AsUnderlyingOnNonEnum = 22,
+        ERR_InvalidAdjacentTag = 23,
+        ERR_AdjacentTagNameConflict = 24,
+        ERR_RequiredMemberInAdjacentlyTaggedUnion = 25,
     }
 
     internal static class Diagnostics
@@ -61,6 +64,11 @@ namespace Serde
                 ERR_OrdinalOnSkippedMember => nameof(ERR_OrdinalOnSkippedMember),
                 ERR_OrdinalOnEnumMember => nameof(ERR_OrdinalOnEnumMember),
                 ERR_AsUnderlyingOnNonEnum => nameof(ERR_AsUnderlyingOnNonEnum),
+                ERR_InvalidAdjacentTag => nameof(ERR_InvalidAdjacentTag),
+                ERR_AdjacentTagNameConflict => nameof(ERR_AdjacentTagNameConflict),
+                ERR_RequiredMemberInAdjacentlyTaggedUnion => nameof(
+                    ERR_RequiredMemberInAdjacentlyTaggedUnion
+                ),
             };
 
         public static Diagnostic CreateDiagnostic(

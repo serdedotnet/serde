@@ -187,4 +187,13 @@
   <data name="ERR_OrdinalOnEnumMember" xml:space="preserve">
     <value>The 'Ordinal' option on enum member '{0}' is not allowed. Enum members are mapped by their declared value, not by ordinal.</value>
   </data>
+  <data name="ERR_InvalidAdjacentTag" xml:space="preserve">
+    <value>The 'Tag' and 'Content' options on '{0}' must both be set, and can only be applied to union types.</value>
+  </data>
+  <data name="ERR_AdjacentTagNameConflict" xml:space="preserve">
+    <value>The field name '{1}' is used more than once in '{0}'. The 'Tag' and 'Content' names must be different from each other and from the names of the union's members.</value>
+  </data>
+  <data name="ERR_RequiredMemberInAdjacentlyTaggedUnion" xml:space="preserve">
+    <value>Member '{0}' can't be 'required' because '{1}' is adjacently tagged. The members of an adjacently tagged union are set after the case is created.</value>
+  </data>
 </root>

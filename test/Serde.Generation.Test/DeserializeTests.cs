@@ -340,6 +340,110 @@ abstract partial record Base
         }
 
         [Fact]
+        public Task AdjacentlyTaggedDU()
+        {
+            var src = """
+using Serde;
+
+namespace Some.Nested.Namespace;
+
+[GenerateSerde]
+[SerdeTypeOptions(Tag = "method", Content = "params")]
+abstract partial record Base
+{
+    public string Jsonrpc { get; init; } = "2.0";
+    public int? Id { get; init; }
+
+    private Base() { }
+
+    public record A(int X) : Base { }
+    public record B() : Base { }
+}
+""";
+            return VerifyMultiFile(src);
+        }
+
+        [Fact]
+        public Task AdjacentTagWithoutContent()
+        {
+            var src = """
+using Serde;
+
+[GenerateSerde]
+[SerdeTypeOptions(Tag = "method")]
+abstract partial record Base
+{
+    private Base() { }
+
+    public record A(int X) : Base { }
+}
+""";
+            return GeneratorTestUtils.VerifyDiagnostics(src);
+        }
+
+        [Fact]
+        public Task AdjacentTagOnNonUnion()
+        {
+            var src = """
+using Serde;
+
+[GenerateSerde]
+[SerdeTypeOptions(Tag = "method", Content = "params")]
+partial record R(int X);
+""";
+            return GeneratorTestUtils.VerifyDiagnostics(src);
+        }
+
+        [Fact]
+        public Task AdjacentTagNameConflict()
+        {
+            var src = """
+using Serde;
+
+[GenerateSerde]
+[SerdeTypeOptions(Tag = "name", Content = "c")]
+abstract partial record Base
+{
+    public string Name { get; init; } = "";
+
+    private Base() { }
+
+    public record A(int X) : Base { }
+}
+
+[GenerateSerde]
+[SerdeTypeOptions(Tag = "same", Content = "same")]
+abstract partial record Base2
+{
+    private Base2() { }
+
+    public record A(int X) : Base2 { }
+}
+""";
+            return GeneratorTestUtils.VerifyDiagnostics(src);
+        }
+
+        [Fact]
+        public Task AdjacentTagRequiredMember()
+        {
+            var src = """
+using Serde;
+
+[GenerateSerde]
+[SerdeTypeOptions(Tag = "t", Content = "c")]
+abstract partial record Base
+{
+    public required int Id { get; init; }
+
+    private Base() { }
+
+    public record A(int X) : Base { }
+}
+""";
+            return GeneratorTestUtils.VerifyDiagnostics(src);
+        }
+
+        [Fact]
         public Task BasicDUGenerateSerializeAndDeserialize()
         {
             var src = """

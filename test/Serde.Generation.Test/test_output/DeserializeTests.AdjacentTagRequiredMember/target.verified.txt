@@ -1,0 +1,23 @@
+﻿{
+  Diagnostics: [
+    {
+      Location: /*
+{
+    public required int Id { get; init; }
+                        ^^
+
+*/
+ : (6,24)-(6,26),
+      Message: Member 'Id' can't be 'required' because 'Base' is adjacently tagged. The members of an adjacently tagged union are set after the case is created.,
+      Severity: Error,
+      Descriptor: {
+        Id: ERR_RequiredMemberInAdjacentlyTaggedUnion,
+        Title: ,
+        MessageFormat: Member 'Id' can't be 'required' because 'Base' is adjacently tagged. The members of an adjacently tagged union are set after the case is created.,
+        Category: Serde,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    }
+  ]
+}

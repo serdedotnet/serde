@@ -167,6 +167,30 @@ public class SerdeImplRoslynGenerator : IIncrementalGenerator
             return;
         }
 
+        if (
+            SymbolUtilities.GetTypeOptions(typeSymbol) is var typeOptions
+            && (typeOptions.Tag is not null || typeOptions.Content is not null)
+            && !SymbolUtilities.IsAdjacentlyTaggedUnion(typeSymbol)
+        )
+        {
+            generationContext.ReportDiagnostic(
+                CreateDiagnostic(
+                    DiagId.ERR_InvalidAdjacentTag,
+                    typeDecl.Identifier.GetLocation(),
+                    typeSymbol
+                )
+            );
+            return;
+        }
+
+        if (
+            SymbolUtilities.IsAdjacentlyTaggedUnion(typeSymbol)
+            && !CheckAdjacentlyTaggedUnion(typeSymbol, typeDecl, attrCtx, generationContext)
+        )
+        {
+            return;
+        }
+
         var attributeData = attrCtx.Attributes.Single();
 
         INamedTypeSymbol receiverType = typeSymbol;
@@ -443,6 +467,62 @@ public class SerdeImplRoslynGenerator : IIncrementalGenerator
             receiverType,
             foreignType
         );
+    }
+
+    /// <summary>
+    /// Reports errors for an adjacently tagged union that can't be generated. Returns false if any
+    /// were reported.
+    /// </summary>
+    private static bool CheckAdjacentlyTaggedUnion(
+        INamedTypeSymbol type,
+        BaseTypeDeclarationSyntax typeDecl,
+        GeneratorAttributeSyntaxContext attrCtx,
+        GeneratorExecutionContext context
+    )
+    {
+        var ok = true;
+
+        // The members of the union are copied onto the case after the case is created, so the
+        // case can't be created if any of them are required.
+        foreach (var m in type.GetMembers())
+        {
+            if (m is IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true })
+            {
+                context.ReportDiagnostic(
+                    CreateDiagnostic(
+                        DiagId.ERR_RequiredMemberInAdjacentlyTaggedUnion,
+                        m.Locations[0],
+                        m.Name,
+                        type
+                    )
+                );
+                ok = false;
+            }
+        }
+
+        // The tag, the content, and the members of the union are all fields of the same object.
+        // Diagnostics about the members are reported during generation, so they're discarded here.
+        var options = SymbolUtilities.GetTypeOptions(type);
+        var names = SymbolUtilities
+            .GetDataMembers(type, SerdeUsage.Both, new GeneratorExecutionContext(attrCtx))
+            .Select(m => m.GetFormattedName())
+            .ToList();
+        names.Add(options.Tag!);
+        names.Add(options.Content!);
+        foreach (var name in names.GroupBy(n => n).Where(g => g.Count() > 1).Select(g => g.Key))
+        {
+            context.ReportDiagnostic(
+                CreateDiagnostic(
+                    DiagId.ERR_AdjacentTagNameConflict,
+                    typeDecl.Identifier.GetLocation(),
+                    type,
+                    name
+                )
+            );
+            ok = false;
+        }
+
+        return ok;
     }
 
     internal static void GenerateProviderImpls(
