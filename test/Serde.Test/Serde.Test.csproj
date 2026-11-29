@@ -24,7 +24,7 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
-    <PackageReference Include="xunit.v3.assert" />
+    <PackageReference Include="xunit.v3.assert.aot" />
     <PackageReference Include="NXTest" />
     <ProjectReference Include="../../src/serde/Serde.csproj" />
     <ProjectReference
