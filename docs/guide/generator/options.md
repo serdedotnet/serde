@@ -85,7 +85,7 @@ Note that these options only apply to the target type, not the type of nested me
   // {"jsonrpc":"2.0","id":1,"method":"textDocument/hover","params":{"uri":"file:///a.cs","line":3}}
   ```
 
-  When deserializing, the tag must come before the content, since the tag determines how the content is read; other fields may appear in any order. A case with no members of its own (like `Shutdown` above) omits the content field when serializing and accepts it being missing when deserializing. Members of the union type are copied onto the case with a `with` expression after deserializing, so they must be settable (e.g. `init`) and must not be `required`. The `Tag` and `Content` names must be different from each other and from the serialized names of the union's members.
+  When deserializing, the tag currently must come before the content; other fields may appear in any order. Accepting the content first would require buffering it, which Serde doesn't support yet ([#429](https://github.com/serdedotnet/serde/issues/429)). A case with no members of its own (like `Shutdown` above) omits the content field when serializing and accepts it being missing when deserializing. Members of the union type are copied onto the case with a `with` expression after deserializing, so they must be settable (e.g. `init`) and must not be `required`. The `Tag` and `Content` names must be different from each other and from the serialized names of the union's members.
 
 ## Member options
 
