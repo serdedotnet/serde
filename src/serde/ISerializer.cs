@@ -87,7 +87,10 @@ public interface ISerializer : IDisposable
     /// number of nested fields to serialize. If some fields are skipped, the <paramref
     /// name="fieldCount"/> parameter should be set to the number of fields that will be serialized.
     /// If all fields are serialized, the <paramref name="fieldCount"/> parameter should be equal to
-    /// <see cref="ISerdeInfo.FieldCount"/>.
+    /// <see cref="ISerdeInfo.FieldCount"/>. The field indices passed to the returned <see
+    /// cref="ITypeSerializer" /> are indices into <paramref name="info"/>, not a count of the
+    /// fields written so far, so when fields are skipped they may be larger than <paramref
+    /// name="fieldCount"/> and may have gaps.
     /// </summary>
     /// <returns>
     /// An <see cref="ITypeSerializer" /> that can be used to serialize the type. After this method

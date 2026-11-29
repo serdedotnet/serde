@@ -23,11 +23,6 @@ public partial class SerializeImplGen
         }
 
         var statements = new SourceBuilder();
-        var fieldsAndProps = SymbolUtilities.GetDataMembers(
-            receiverType,
-            SerdeUsage.Serialize,
-            context
-        );
 
         // The generated body of ISerialize is
         // `var _l_info = GetInfo(this);
@@ -38,10 +33,24 @@ public partial class SerializeImplGen
         // If the type is an enum, we only want to serialize one field (the enum value), not all fields
         if (receiverType.TypeKind == TypeKind.Enum)
         {
-            GenEnumSerialize(receiverType, statements, fieldsAndProps);
+            var enumMembers = SymbolUtilities.GetDataMembers(
+                receiverType,
+                SerdeUsage.Serialize,
+                context
+            );
+            GenEnumSerialize(receiverType, statements, enumMembers);
         }
         else
         {
+            // The field index written for each member must match its index in the ISerdeInfo,
+            // which includes the members that are skipped when serializing.
+            var fieldsAndProps = SymbolUtilities.GetDataMembers(
+                receiverType,
+                SerdeUsage.Both,
+                context
+            );
+            var writtenCount = fieldsAndProps.Count(m => !m.SkipSerialize);
+
             var classScopeProxyMap = ProxyMap.FromSymbol(receiverType);
 
             // When serializing for a foreign type, convert the foreign value to the
@@ -74,6 +83,10 @@ public partial class SerializeImplGen
             for (int i = 0; i < fieldsAndProps.Count; i++)
             {
                 var m = fieldsAndProps[i];
+                if (m.SkipSerialize)
+                {
+                    continue;
+                }
 
                 var proxyContext = ProxyContext.Create(
                     classScopeProxyMap,
@@ -214,12 +227,12 @@ public partial class SerializeImplGen
             if (skippableExprs.Count == 0)
             {
                 statements.AppendLine(
-                    $"var _l_type = serializer.WriteType(_l_info, {fieldsAndProps.Count});"
+                    $"var _l_type = serializer.WriteType(_l_info, {writtenCount});"
                 );
             }
             else
             {
-                statements.AppendLine($"var _l_fieldCount = {fieldsAndProps.Count};");
+                statements.AppendLine($"var _l_fieldCount = {writtenCount};");
                 foreach (var expr in skippableExprs)
                 {
                     statements.AppendLine($"if ({expr} is null) _l_fieldCount--;");

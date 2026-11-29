@@ -33,6 +33,28 @@ namespace Serde.Test
             Assert.Equal(expected.Trim(), PrettyPrint(actual));
         }
 
+        [GenerateSerde]
+        private partial record SkipSerializeFirst
+        {
+            [SerdeMemberOptions(SkipSerialize = true)]
+            public int Secret { get; init; }
+            public int A { get; init; }
+            public int B { get; init; }
+        }
+
+        [Fact]
+        public void SkipSerializeMember()
+        {
+            // The members after the skipped one are written with their own names
+            var value = new SkipSerializeFirst
+            {
+                Secret = 1,
+                A = 2,
+                B = 3,
+            };
+            Assert.Equal("""{"a":2,"b":3}""", Serde.Json.JsonSerializer.Serialize(value));
+        }
+
         [Fact]
         public void DateTime()
         {
