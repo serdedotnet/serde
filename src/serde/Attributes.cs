@@ -168,6 +168,23 @@ sealed class SerdeTypeOptions : Attribute
     /// Use the given name instead of the type name.
     /// </summary>
     public string? Rename { get; init; } = null;
+
+    /// <summary>
+    /// Unions only: serialize the union "adjacently tagged". The name of the case is written to a
+    /// field named <see cref="Tag"/> and the case's own members are written as an object in a
+    /// field named <see cref="Content"/>. Members declared on the abstract union type itself are
+    /// written as sibling fields. For example, a JSON-RPC request:
+    /// <code>{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":42}}</code>
+    /// Requires <see cref="Content"/> to also be set.
+    /// </summary>
+    public string? Tag { get; init; } = null;
+
+    /// <summary>
+    /// Unions only: the name of the field that holds the case's members when the union is
+    /// adjacently tagged. A case with no members omits the field when serializing and allows it
+    /// to be missing when deserializing. Requires <see cref="Tag"/> to also be set.
+    /// </summary>
+    public string? Content { get; init; } = null;
 }
 
 /// <summary>

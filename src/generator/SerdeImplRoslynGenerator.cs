@@ -132,30 +132,7 @@ public class SerdeImplRoslynGenerator : IIncrementalGenerator
         typeSymbol = (INamedTypeSymbol)
             typeSymbol.WithNullableAnnotation(NullableAnnotation.NotAnnotated);
 
-        static bool PrivateOrCopyCtor(IMethodSymbol ctor)
-        {
-            if (ctor.DeclaredAccessibility == Accessibility.Private)
-            {
-                return true;
-            }
-            if (
-                ctor.Parameters is [{ Type: { } paramType }]
-                && paramType.Equals(ctor.ContainingType, SymbolEqualityComparer.Default)
-            )
-            {
-                return true;
-            }
-            return false;
-        }
-
-        if (
-            typeSymbol.IsAbstract
-            && (
-                !typeSymbol.IsRecord
-                || !typeSymbol.InstanceConstructors.All(c => PrivateOrCopyCtor(c))
-                || SymbolUtilities.GetDUTypeMembers(typeSymbol).Length == 0
-            )
-        )
+        if (typeSymbol.IsAbstract && !SymbolUtilities.IsUnion(typeSymbol))
         {
             generationContext.ReportDiagnostic(
                 CreateDiagnostic(
@@ -164,6 +141,11 @@ public class SerdeImplRoslynGenerator : IIncrementalGenerator
                     typeSymbol
                 )
             );
+            return;
+        }
+
+        if (!CheckAdjacentTagging(typeSymbol, typeDecl, attrCtx, generationContext))
+        {
             return;
         }
 
@@ -443,6 +425,78 @@ public class SerdeImplRoslynGenerator : IIncrementalGenerator
             receiverType,
             foreignType
         );
+    }
+
+    /// <summary>
+    /// Reports errors for a type with the <c>Tag</c> or <c>Content</c> options that can't be
+    /// generated. Returns false if any were reported.
+    /// </summary>
+    private static bool CheckAdjacentTagging(
+        INamedTypeSymbol type,
+        BaseTypeDeclarationSyntax typeDecl,
+        GeneratorAttributeSyntaxContext attrCtx,
+        GeneratorExecutionContext context
+    )
+    {
+        var options = SymbolUtilities.GetTypeOptions(type);
+        if (options is { Tag: null, Content: null })
+        {
+            return true;
+        }
+        if (!SymbolUtilities.IsAdjacentlyTaggedUnion(type))
+        {
+            context.ReportDiagnostic(
+                CreateDiagnostic(
+                    DiagId.ERR_InvalidAdjacentTag,
+                    typeDecl.Identifier.GetLocation(),
+                    type
+                )
+            );
+            return false;
+        }
+
+        var ok = true;
+
+        // The members of the union are copied onto the case after the case is created, so the
+        // case can't be created if any of them are required.
+        foreach (var m in type.GetMembers())
+        {
+            if (m is IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true })
+            {
+                context.ReportDiagnostic(
+                    CreateDiagnostic(
+                        DiagId.ERR_RequiredMemberInAdjacentlyTaggedUnion,
+                        m.Locations[0],
+                        m.Name,
+                        type
+                    )
+                );
+                ok = false;
+            }
+        }
+
+        // The tag, the content, and the members of the union are all fields of the same object.
+        // Diagnostics about the members are reported during generation, so they're discarded here.
+        var names = SymbolUtilities
+            .GetDataMembers(type, SerdeUsage.Both, new GeneratorExecutionContext(attrCtx))
+            .Select(m => m.GetFormattedName())
+            .ToList();
+        names.Add(options.Tag!);
+        names.Add(options.Content!);
+        foreach (var name in names.GroupBy(n => n).Where(g => g.Count() > 1).Select(g => g.Key))
+        {
+            context.ReportDiagnostic(
+                CreateDiagnostic(
+                    DiagId.ERR_AdjacentTagNameConflict,
+                    typeDecl.Identifier.GetLocation(),
+                    type,
+                    name
+                )
+            );
+            ok = false;
+        }
+
+        return ok;
     }
 
     internal static void GenerateProviderImpls(

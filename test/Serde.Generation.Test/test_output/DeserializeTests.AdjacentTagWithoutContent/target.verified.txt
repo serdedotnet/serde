@@ -1,0 +1,23 @@
+﻿{
+  Diagnostics: [
+    {
+      Location: /*
+[SerdeTypeOptions(Tag = "method")]
+abstract partial record Base
+                        ^^^^
+{
+*/
+ : (4,24)-(4,28),
+      Message: The 'Tag' and 'Content' options on 'Base' must both be set, and can only be applied to union types.,
+      Severity: Error,
+      Descriptor: {
+        Id: ERR_InvalidAdjacentTag,
+        Title: ,
+        MessageFormat: The 'Tag' and 'Content' options on 'Base' must both be set, and can only be applied to union types.,
+        Category: Serde,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    }
+  ]
+}

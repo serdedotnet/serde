@@ -60,6 +60,33 @@ Note that these options only apply to the target type, not the type of nested me
 
   `false` by default. When false, the generated implementation of `IDeserialize` will throw an exception if duplicate keys are encountered during deserialization. When true, duplicate keys will overwrite previous values (last value wins behavior).
 
+- `[SerdeTypeOptions(Tag = "...", Content = "...")]`
+
+  Unions only. By default, a union is serialized as an object with a single field named after the case, e.g. `{"Hover":{...}}`. When `Tag` and `Content` are set, the union is "adjacently tagged": the case name is written to the `Tag` field and the case's own members are written as an object in the `Content` field. Members declared on the abstract union type are written as sibling fields, which is the shape of a JSON-RPC message:
+
+  ```csharp
+  [GenerateSerde]
+  [SerdeTypeOptions(Tag = "method", Content = "params")]
+  abstract partial record Request
+  {
+      public string Jsonrpc { get; init; } = "2.0";
+      public int? Id { get; init; }
+
+      private Request() { }
+
+      [SerdeTypeOptions(Rename = "textDocument/hover")]
+      public partial record Hover(string Uri, int Line) : Request;
+
+      [SerdeTypeOptions(Rename = "shutdown")]
+      public partial record Shutdown() : Request;
+  }
+
+  // new Request.Hover("file:///a.cs", 3) { Id = 1 } serializes as
+  // {"jsonrpc":"2.0","id":1,"method":"textDocument/hover","params":{"uri":"file:///a.cs","line":3}}
+  ```
+
+  When deserializing, the tag currently must come before the content; other fields may appear in any order. Accepting the content first would require buffering it, which Serde doesn't support yet ([#429](https://github.com/serdedotnet/serde/issues/429)). A case with no members of its own (like `Shutdown` above) omits the content field when serializing and accepts it being missing when deserializing. Members of the union type are copied onto the case with a `with` expression after deserializing, so they must be settable (e.g. `init`) and must not be `required`. The `Tag` and `Content` names must be different from each other and from the serialized names of the union's members.
+
 ## Member options
 
 - `[SerdeMemberOptions(ThrowIfMissing = false)]`

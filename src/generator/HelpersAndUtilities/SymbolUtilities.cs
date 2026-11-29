@@ -32,6 +32,15 @@ namespace Serde
             var curType = type;
             while (curType is not ({ SpecialType: SpecialType.System_Object } or null))
             {
+                if (
+                    !SymbolEqualityComparer.Default.Equals(curType, type)
+                    && IsAdjacentlyTaggedUnion(curType)
+                )
+                {
+                    // The members of an adjacently tagged union are serialized next to the tag,
+                    // not as part of each case.
+                    break;
+                }
                 var typeOptions = GetTypeOptions(curType);
                 foreach (var m in curType.GetMembers())
                 {
@@ -199,6 +208,29 @@ namespace Serde
                 .Select(t => t.m)
                 .ToList();
         }
+
+        /// <summary>
+        /// A union is an abstract record with only private (or copy) constructors and at least one
+        /// nested case that derives from it.
+        /// </summary>
+        internal static bool IsUnion(ITypeSymbol type) =>
+            type is INamedTypeSymbol { IsAbstract: true, IsRecord: true } named
+            && named.InstanceConstructors.All(IsPrivateOrCopyCtor)
+            && GetDUTypeMembers(named).Length > 0;
+
+        private static bool IsPrivateOrCopyCtor(IMethodSymbol ctor) =>
+            ctor.DeclaredAccessibility == Accessibility.Private
+            || (
+                ctor.Parameters is [{ Type: { } paramType }]
+                && paramType.Equals(ctor.ContainingType, SymbolEqualityComparer.Default)
+            );
+
+        /// <summary>
+        /// An adjacently tagged union is a union with the <c>Tag</c> and <c>Content</c> type
+        /// options set. See <see cref="SerdeTypeOptions.Tag"/>.
+        /// </summary>
+        internal static bool IsAdjacentlyTaggedUnion(ITypeSymbol type) =>
+            IsUnion(type) && GetTypeOptions(type) is { Tag: not null, Content: not null };
 
         internal static ImmutableArray<INamedTypeSymbol> GetDUTypeMembers(
             INamedTypeSymbol receiverType
@@ -419,6 +451,26 @@ namespace Serde
                             ) => options with
                             {
                                 Rename = (string)value,
+                            },
+                            (
+                                nameof(TypeOptions.Tag),
+                                {
+                                    Kind: TypedConstantKind.Primitive,
+                                    Type.SpecialType: SpecialType.System_String
+                                }
+                            ) => options with
+                            {
+                                Tag = (string)value,
+                            },
+                            (
+                                nameof(TypeOptions.Content),
+                                {
+                                    Kind: TypedConstantKind.Primitive,
+                                    Type.SpecialType: SpecialType.System_String
+                                }
+                            ) => options with
+                            {
+                                Content = (string)value,
                             },
                             _ => options,
                         };

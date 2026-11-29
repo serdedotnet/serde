@@ -837,7 +837,9 @@ namespace Serde
         public bool AllowDuplicateKeys { get; init; }
         public bool DenyUnknownMembers { get; init; }
         public bool SerializeNull { get; init; }
+        public string? Content { get; init; }
         public string? Rename { get; init; }
+        public string? Tag { get; init; }
     }
     public static class SerializeProvider
     {
