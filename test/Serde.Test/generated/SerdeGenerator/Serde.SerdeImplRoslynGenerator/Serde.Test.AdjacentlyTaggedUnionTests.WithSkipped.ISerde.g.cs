@@ -19,8 +19,8 @@ partial class AdjacentlyTaggedUnionTests
                 var _l_info = global::Serde.SerdeInfoProvider.GetInfo(this);
                 var _l_fieldCount = 4;
                 if (value.Note is null) _l_fieldCount--;
-
                 var _l_type = serializer.WriteType(_l_info, _l_fieldCount);
+
                 _l_type.WriteI32(_l_info, 1, value.Computed);
                 _l_type.WriteStringIfNotNull(_l_info, 2, value.Note);
 
@@ -39,9 +39,9 @@ partial class AdjacentlyTaggedUnionTests
                 string? _l_incoming = default!;
                 string? _l_note = default!;
 
-                byte _r_assignedValid = 0;
                 int _l_case = -1;
                 Serde.Test.AdjacentlyTaggedUnionTests.WithSkipped? _l_content = null;
+                byte _r_assignedValid = 0;
 
                 var _l_serdeInfo = global::Serde.SerdeInfoProvider.GetInfo(this);
                 var typeDeserialize = deserializer.ReadType(_l_serdeInfo);

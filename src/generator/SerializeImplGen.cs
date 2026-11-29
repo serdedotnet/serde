@@ -77,41 +77,15 @@ public partial class SerializeImplGen
             // `IfNotNull` helper) are subtracted from the count at runtime.
             var writeStatements = new SourceBuilder();
 
-            // Member-access expressions for fields that may be skipped when null. Each contributes a
-            // `-1` to the field count when its value is null.
-            var skippableExprs = new List<string>();
-
-            AppendMemberWrites(
+            var skipConditions = AppendMemberWrites(
                 context,
                 receiverType,
                 fieldsAndProps,
                 receiverExpr,
                 inProgress,
-                writeStatements,
-                skippableExprs
+                writeStatements
             );
-
-            // Compute the number of fields that will actually be written and open the type. When no
-            // fields can be skipped the count is a constant; otherwise it starts at the total and is
-            // decremented for each nullable field whose value is null.
-            if (skippableExprs.Count == 0)
-            {
-                statements.AppendLine(
-                    $"var _l_type = serializer.WriteType(_l_info, {writtenCount});"
-                );
-            }
-            else
-            {
-                statements.AppendLine($"var _l_fieldCount = {writtenCount};");
-                foreach (var expr in skippableExprs)
-                {
-                    statements.AppendLine($"if ({expr} is null) _l_fieldCount--;");
-                }
-                statements.AppendLine(
-                    "var _l_type = serializer.WriteType(_l_info, _l_fieldCount);"
-                );
-            }
-
+            statements.Append(GenWriteType(writtenCount, skipConditions));
             statements.Append(writeStatements);
 
             // `type.End();`
@@ -136,19 +110,41 @@ public partial class SerializeImplGen
     }
 
     /// <summary>
-    /// Appends a write statement for each member to <paramref name="writeStatements"/>. Members
-    /// that are skipped when null add their access expression to <paramref name="skippableExprs"/>.
+    /// Generates the statements that compute the number of fields that will be written and open
+    /// the type. The count starts at <paramref name="maxCount"/> and is decremented at runtime for
+    /// each of <paramref name="skipConditions"/> that is true.
     /// </summary>
-    private static void AppendMemberWrites(
+    private static SourceBuilder GenWriteType(int maxCount, List<string> skipConditions)
+    {
+        var sb = new SourceBuilder();
+        if (skipConditions.Count == 0)
+        {
+            sb.AppendLine($"var _l_type = serializer.WriteType(_l_info, {maxCount});");
+            return sb;
+        }
+        sb.AppendLine($"var _l_fieldCount = {maxCount};");
+        foreach (var condition in skipConditions)
+        {
+            sb.AppendLine($"if ({condition}) _l_fieldCount--;");
+        }
+        sb.AppendLine("var _l_type = serializer.WriteType(_l_info, _l_fieldCount);");
+        return sb;
+    }
+
+    /// <summary>
+    /// Appends a write statement for each member to <paramref name="writeStatements"/>. Returns
+    /// the conditions under which a member is skipped at runtime (a nullable member that is null).
+    /// </summary>
+    private static List<string> AppendMemberWrites(
         GeneratorExecutionContext context,
         ITypeSymbol receiverType,
         List<DataMemberSymbol> fieldsAndProps,
         string receiverExpr,
         ImmutableList<(ITypeSymbol Receiver, ITypeSymbol Containing)> inProgress,
-        SourceBuilder writeStatements,
-        List<string> skippableExprs
+        SourceBuilder writeStatements
     )
     {
+        var skipConditions = new List<string>();
         var classScopeProxyMap = ProxyMap.FromSymbol(receiverType);
         for (int i = 0; i < fieldsAndProps.Count; i++)
         {
@@ -257,7 +253,7 @@ public partial class SerializeImplGen
             // null, so it must be removed from the field count in that case.
             if (m.IsNullable && !m.SerializeNull)
             {
-                skippableExprs.Add($"{receiverExpr}.{m.Name}");
+                skipConditions.Add($"{receiverExpr}.{m.Name} is null");
             }
 
             static string MakeWriteValueStmt(
@@ -284,6 +280,7 @@ public partial class SerializeImplGen
                 return $"_l_type.WriteValue<{typeArg}, {proxy}>(_l_info, {i}, {valueExpr}.{m.Name});";
             }
         }
+        return skipConditions;
     }
 
     /// <summary>
@@ -300,15 +297,13 @@ public partial class SerializeImplGen
         // Field indices match the ISerdeInfo, which includes members skipped when serializing.
         var members = SymbolUtilities.GetDataMembers(baseType, SerdeUsage.Both, context);
         var writeStatements = new SourceBuilder();
-        var skippableExprs = new List<string>();
-        AppendMemberWrites(
+        var skipConditions = AppendMemberWrites(
             context,
             baseType,
             members,
             "value",
             inProgress,
-            writeStatements,
-            skippableExprs
+            writeStatements
         );
         var tagIndex = members.Count;
         var contentIndex = tagIndex + 1;
@@ -320,12 +315,13 @@ public partial class SerializeImplGen
         {
             var tString = t.ToDisplayString();
             var tagValue = SerdeImplRoslynGenerator.GetSerdeName(t);
-            if (SerdeInfoGenerator.HasContent(t, context))
+            var hasContent = SerdeInfoGenerator.HasContent(t, context);
+            casesBuilder.AppendLine(hasContent ? $"case {tString} c:" : $"case {tString}:");
+            casesBuilder.AppendLine(
+                $"    _l_type.WriteString(_l_info, {tagIndex}, \"{tagValue}\");"
+            );
+            if (hasContent)
             {
-                casesBuilder.AppendLine($"case {tString} c:");
-                casesBuilder.AppendLine(
-                    $"    _l_type.WriteString(_l_info, {tagIndex}, \"{tagValue}\");"
-                );
                 casesBuilder.AppendLine(
                     $"    _l_type.WriteValue<{tString}, {SerdeInfoGenerator.GetUnionProxyName(t)}>(_l_info, {contentIndex}, c);"
                 );
@@ -333,34 +329,22 @@ public partial class SerializeImplGen
             else
             {
                 noContentCases.Add(tString);
-                casesBuilder.AppendLine($"case {tString}:");
-                casesBuilder.AppendLine(
-                    $"    _l_type.WriteString(_l_info, {tagIndex}, \"{tagValue}\");"
-                );
             }
             casesBuilder.AppendLine("    break;");
         }
 
-        var fieldCount = new SourceBuilder();
-        fieldCount.AppendLine($"var _l_fieldCount = {members.Count(m => !m.SkipSerialize) + 2};");
-        foreach (var expr in skippableExprs)
-        {
-            fieldCount.AppendLine($"if ({expr} is null) _l_fieldCount--;");
-        }
         if (noContentCases.Count > 0)
         {
-            fieldCount.AppendLine(
-                $"if (value is {string.Join(" or ", noContentCases)}) _l_fieldCount--;"
-            );
+            skipConditions.Add($"value is {string.Join(" or ", noContentCases)}");
         }
+        var writeType = GenWriteType(members.Count(m => !m.SkipSerialize) + 2, skipConditions);
 
         return new SourceBuilder(
             $$"""
             void ISerialize<{{baseType.ToDisplayString()}}>.Serialize({{baseType.ToDisplayString()}} value, ISerializer serializer)
             {
                 var _l_info = global::Serde.SerdeInfoProvider.GetInfo(this);
-                {{fieldCount}}
-                var _l_type = serializer.WriteType(_l_info, _l_fieldCount);
+                {{writeType}}
                 {{writeStatements}}
                 switch (value)
                 {

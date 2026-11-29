@@ -144,26 +144,7 @@ public class SerdeImplRoslynGenerator : IIncrementalGenerator
             return;
         }
 
-        if (
-            SymbolUtilities.GetTypeOptions(typeSymbol) is var typeOptions
-            && (typeOptions.Tag is not null || typeOptions.Content is not null)
-            && !SymbolUtilities.IsAdjacentlyTaggedUnion(typeSymbol)
-        )
-        {
-            generationContext.ReportDiagnostic(
-                CreateDiagnostic(
-                    DiagId.ERR_InvalidAdjacentTag,
-                    typeDecl.Identifier.GetLocation(),
-                    typeSymbol
-                )
-            );
-            return;
-        }
-
-        if (
-            SymbolUtilities.IsAdjacentlyTaggedUnion(typeSymbol)
-            && !CheckAdjacentlyTaggedUnion(typeSymbol, typeDecl, attrCtx, generationContext)
-        )
+        if (!CheckAdjacentTagging(typeSymbol, typeDecl, attrCtx, generationContext))
         {
             return;
         }
@@ -447,16 +428,33 @@ public class SerdeImplRoslynGenerator : IIncrementalGenerator
     }
 
     /// <summary>
-    /// Reports errors for an adjacently tagged union that can't be generated. Returns false if any
-    /// were reported.
+    /// Reports errors for a type with the <c>Tag</c> or <c>Content</c> options that can't be
+    /// generated. Returns false if any were reported.
     /// </summary>
-    private static bool CheckAdjacentlyTaggedUnion(
+    private static bool CheckAdjacentTagging(
         INamedTypeSymbol type,
         BaseTypeDeclarationSyntax typeDecl,
         GeneratorAttributeSyntaxContext attrCtx,
         GeneratorExecutionContext context
     )
     {
+        var options = SymbolUtilities.GetTypeOptions(type);
+        if (options is { Tag: null, Content: null })
+        {
+            return true;
+        }
+        if (!SymbolUtilities.IsAdjacentlyTaggedUnion(type))
+        {
+            context.ReportDiagnostic(
+                CreateDiagnostic(
+                    DiagId.ERR_InvalidAdjacentTag,
+                    typeDecl.Identifier.GetLocation(),
+                    type
+                )
+            );
+            return false;
+        }
+
         var ok = true;
 
         // The members of the union are copied onto the case after the case is created, so the
@@ -479,7 +477,6 @@ public class SerdeImplRoslynGenerator : IIncrementalGenerator
 
         // The tag, the content, and the members of the union are all fields of the same object.
         // Diagnostics about the members are reported during generation, so they're discarded here.
-        var options = SymbolUtilities.GetTypeOptions(type);
         var names = SymbolUtilities
             .GetDataMembers(type, SerdeUsage.Both, new GeneratorExecutionContext(attrCtx))
             .Select(m => m.GetFormattedName())

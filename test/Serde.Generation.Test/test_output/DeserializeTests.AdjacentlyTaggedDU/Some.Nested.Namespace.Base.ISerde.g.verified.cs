@@ -19,8 +19,8 @@ partial record Base
             var _l_fieldCount = 4;
             if (value.Id is null) _l_fieldCount--;
             if (value is Some.Nested.Namespace.Base.B) _l_fieldCount--;
-
             var _l_type = serializer.WriteType(_l_info, _l_fieldCount);
+
             _l_type.WriteString(_l_info, 0, value.Jsonrpc);
             _l_type.WriteValueIfNotNull<int, Serde.NullableProxy.Ser<int, global::Serde.I32Proxy>>(_l_info, 1, value.Id);
 
@@ -42,9 +42,9 @@ partial record Base
             string _l_jsonrpc = "2.0";
             int? _l_id = default!;
 
-            byte _r_assignedValid = 0;
             int _l_case = -1;
             Some.Nested.Namespace.Base? _l_content = null;
+            byte _r_assignedValid = 0;
 
             var _l_serdeInfo = global::Serde.SerdeInfoProvider.GetInfo(this);
             var typeDeserialize = deserializer.ReadType(_l_serdeInfo);
