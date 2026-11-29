@@ -202,4 +202,27 @@ public partial class AdjacentlyTaggedUnionTests
             JsonSerializer.Serialize(value)
         );
     }
+
+    // Not a union: it has a public constructor and no nested cases, so Tag and Content
+    // have no effect and its members belong to the derived type.
+    [SerdeTypeOptions(Tag = "t", Content = "c")]
+    public abstract record NonUnionBase
+    {
+        public int A { get; init; }
+    }
+
+    [GenerateSerde]
+    public partial record DerivedFromNonUnion : NonUnionBase
+    {
+        public int B { get; init; }
+    }
+
+    [Fact]
+    public void NonUnionBaseMembersAreSerialized()
+    {
+        var value = new DerivedFromNonUnion { A = 1, B = 2 };
+        var json = JsonSerializer.Serialize(value);
+        Assert.Equal("""{"b":2,"a":1}""", json);
+        Assert.Equal(value, JsonSerializer.Deserialize<DerivedFromNonUnion>(json));
+    }
 }

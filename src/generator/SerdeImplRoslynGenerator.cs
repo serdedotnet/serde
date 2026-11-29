@@ -132,30 +132,7 @@ public class SerdeImplRoslynGenerator : IIncrementalGenerator
         typeSymbol = (INamedTypeSymbol)
             typeSymbol.WithNullableAnnotation(NullableAnnotation.NotAnnotated);
 
-        static bool PrivateOrCopyCtor(IMethodSymbol ctor)
-        {
-            if (ctor.DeclaredAccessibility == Accessibility.Private)
-            {
-                return true;
-            }
-            if (
-                ctor.Parameters is [{ Type: { } paramType }]
-                && paramType.Equals(ctor.ContainingType, SymbolEqualityComparer.Default)
-            )
-            {
-                return true;
-            }
-            return false;
-        }
-
-        if (
-            typeSymbol.IsAbstract
-            && (
-                !typeSymbol.IsRecord
-                || !typeSymbol.InstanceConstructors.All(c => PrivateOrCopyCtor(c))
-                || SymbolUtilities.GetDUTypeMembers(typeSymbol).Length == 0
-            )
-        )
+        if (typeSymbol.IsAbstract && !SymbolUtilities.IsUnion(typeSymbol))
         {
             generationContext.ReportDiagnostic(
                 CreateDiagnostic(
