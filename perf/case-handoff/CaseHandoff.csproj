@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <NoWarn>$(NoWarn);SerdeExperimentalFieldInfo</NoWarn>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/serde/Serde.csproj" />
+    <ProjectReference
+      Include="../../src/generator/SerdeGenerator.csproj"
+      OutputItemType="Analyzer"
+      ReferenceOutputAssembly="false"
+    />
+    <Compile Include="*.cs" />
+    <Compile
+      Include="$(CBOR_ROOT)/src/**/*.cs"
+      Exclude="$(CBOR_ROOT)/src/obj/**;$(CBOR_ROOT)/src/bin/**"
+      Condition="'$(CBOR_ROOT)' != ''"
+    />
+    <PackageReference Include="System.Formats.Cbor" VersionOverride="10.0.15" />
+  </ItemGroup>
+  <Target
+    Name="CheckCborBackend"
+    BeforeTargets="CoreCompile"
+    Condition="!Exists('$(CBOR_ROOT)/src/CborSerializer.cs')"
+  >
+    <Error Text="Set CBOR_ROOT to a serde.cbor checkout at 974492168424c6cc9a82637f87dd8e6b4d841913." />
+  </Target>
+</Project>
