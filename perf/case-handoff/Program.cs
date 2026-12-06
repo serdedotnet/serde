@@ -8,11 +8,6 @@ using Json = Serde.Json.JsonSerializer;
 
 foreach (string format in new[] { "JSON", "CBOR" })
 {
-    Request.Hover ReadStandalone(string json) =>
-        format == "JSON"
-            ? Json.Deserialize<Request.Hover>(json)
-            : CborSerializer.Deserialize<Request.Hover>(EncodeCbor(json));
-
     Request ReadRequest(string json) =>
         format == "JSON"
             ? Json.Deserialize<Request>(json)
@@ -26,7 +21,7 @@ foreach (string format in new[] { "JSON", "CBOR" })
             ? Json.Deserialize<RequestWithTail>(json)
             : CborSerializer.Deserialize<RequestWithTail>(EncodeCbor(json));
 
-    var standalone = ReadStandalone("""{"jsonrpc":"v","line":3,"id":7}""");
+    var expectedHover = new Request.Hover(3) { Jsonrpc = "v", Id = 7 };
     foreach (
         string fields in new[]
         {
@@ -37,14 +32,14 @@ foreach (string format in new[] { "JSON", "CBOR" })
     )
     {
         var parsed = ReadRequest($"{{{fields}}}");
-        if (parsed != standalone)
-            throw new Exception($"Standalone/adjacent mismatch: {fields}");
+        if (parsed != expectedHover)
+            throw new Exception($"Unexpected union case: {fields}");
     }
 
     var nested = ReadNested(
         """{"call":{"jsonrpc":"v","method":"hover","params":{"line":3},"id":7},"tail":42}"""
     );
-    if (nested.Call != standalone || nested.Tail != 42)
+    if (nested.Call != expectedHover || nested.Tail != 42)
         throw new Exception("Nested reader did not leave the following field intact.");
 
     var shutdown = ReadRequest("""{"method":"shutdown","id":0}""");
@@ -80,16 +75,12 @@ foreach (string format in new[] { "JSON", "CBOR" })
         "missing required case field"
     );
     AssertThrows<DeserializeException>(
-        () => ReadStandalone("""{"jsonrpc":"v","line":-1,"id":7}"""),
-        "standalone case validation"
-    );
-    AssertThrows<DeserializeException>(
         () => ReadRequest("""{"method":"hover","params":{"line":-1},"id":7}"""),
-        "adjacent case validation"
+        "selected case validation"
     );
 
     Console.WriteLine(
-        $"{format}: standalone and adjacent reads share case validation; inherited fields work before/between/after; nested cursor, unit, required and error cases passed."
+        $"{format}: union-only dispatch and case validation; inherited fields work before/between/after; nested cursor, unit, required and error cases passed."
     );
 }
 

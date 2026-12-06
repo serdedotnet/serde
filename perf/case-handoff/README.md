@@ -4,8 +4,9 @@ This isolated probe tests a deserialization boundary, not production Serde codeg
 
 - The union reader owns the envelope loop, sibling fields, discriminator, and input cursor.
 - The selected case owns payload decoding, validation, and construction.
-- The case's standalone `IDeserialize<Request.Hover>` and its adjacent construction both call
-  `Hover.FromFields`, so they cannot silently diverge on validation.
+- `HoverPayload` is internal construction data, not a standalone codec for `Hover`. Cases are
+  handled through the union contract so the wire shape does not depend on the statically selected
+  case type.
 - `Request.Id` is required. The probe checks a missing `id` against explicit `id: 0`.
 - A nested request is followed by another field to verify the selected case finishes the current
   envelope without consuming its parent's input.
@@ -33,8 +34,8 @@ encoder is test-only and isn't part of the reader path.
 ## Boundary
 
 This illustrates one feasible ownership split. It does not establish that the Roslyn generator can
-emit the case entry points automatically, that all custom/foreign case codecs can participate, or
-that a public runtime handoff API is desirable. The next design step is to shape the handoff as an
-internal generated case contract, preserve the current `As` conversion/proxy semantics, and add
-generator tests for inherited required members and the standalone view. No production interfaces
-or public APIs are changed here.
+emit the case entry points automatically, or that a public runtime handoff API is desirable. It
+does not implement serialization; the design contract is that cases have no independent codec and
+are serialized through the union's wire shape. The next design step is to shape the handoff as an
+internal generated case contract and add generator tests for inherited required members and
+union-only case codecs. No production interfaces or public APIs are changed here.

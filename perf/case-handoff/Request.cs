@@ -11,24 +11,15 @@ public abstract partial record Request : IDeserializeProvider<Request>
 
     static IDeserialize<Request> IDeserializeProvider<Request>.Instance => RequestReader.Instance;
 
-    [GenerateDeserialize(As = typeof(FlatHover))]
     public sealed partial record Hover(int Line) : Request
     {
         internal static Hover ReadAdjacent(ref RequestEnvelope envelope)
         {
             var (shared, body) = envelope.Finish<HoverPayload>(requirePayload: true);
-            return FromFields(body.Line, shared);
-        }
-
-        public static explicit operator Hover(FlatHover flat) =>
-            FromFields(flat.Line, new SharedFields(flat.Jsonrpc, flat.Id));
-
-        private static Hover FromFields(int line, SharedFields shared)
-        {
-            if (line < 0)
+            if (body.Line < 0)
                 throw new DeserializeException("Hover requires a nonnegative line.");
 
-            return new Hover(line) { Jsonrpc = shared.Jsonrpc, Id = shared.Id };
+            return new Hover(body.Line) { Jsonrpc = shared.Jsonrpc, Id = shared.Id };
         }
 
         [GenerateDeserialize]
@@ -49,12 +40,6 @@ public abstract partial record Request : IDeserializeProvider<Request>
 }
 
 internal readonly record struct SharedFields(string Jsonrpc, int Id);
-
-[GenerateDeserialize]
-public readonly partial record struct FlatHover(int Id, int Line)
-{
-    public string Jsonrpc { get; init; } = "2.0";
-}
 
 [GenerateDeserialize]
 internal readonly partial record struct RequestWithTail(Request Call, int Tail);
