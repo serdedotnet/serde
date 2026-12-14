@@ -56,8 +56,7 @@ namespace Serde
         public static TypeDeclContext FromFile(string content, string typeDeclName)
         {
             var tree = ParseCompilationUnit(content);
-            var typeDecl =
-                FindTypeDecl(tree.Members, typeDeclName)
+            var typeDecl = FindTypeDecl(tree.Members, typeDeclName)
                 ?? throw new InvalidOperationException($"Type {typeDeclName} not found in file");
             if (typeDecl is null)
             {
