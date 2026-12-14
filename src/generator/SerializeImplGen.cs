@@ -19,7 +19,10 @@ public partial class SerializeImplGen
     {
         if (receiverType.IsAbstract)
         {
-            return GenUnionSerializeMethod((INamedTypeSymbol)receiverType);
+            var unionType = (INamedTypeSymbol)receiverType;
+            return SymbolUtilities.IsAdjacentlyTaggedUnion(unionType)
+                ? GenAdjacentlyTaggedUnionSerializeMethod(context, unionType, inProgress)
+                : GenUnionSerializeMethod(unionType);
         }
 
         var statements = new SourceBuilder();
@@ -278,6 +281,81 @@ public partial class SerializeImplGen
             }
         }
         return skipConditions;
+    }
+
+    /// <summary>
+    /// Generate the ISerialize{T}.Serialize method for an adjacently tagged union. The union is
+    /// written as a custom type: the members of the union type, then the case name in the tag
+    /// field, then the case in the content field. Cases without members omit the content field.
+    /// </summary>
+    private static SourceBuilder GenAdjacentlyTaggedUnionSerializeMethod(
+        GeneratorExecutionContext context,
+        INamedTypeSymbol baseType,
+        ImmutableList<(ITypeSymbol Receiver, ITypeSymbol Containing)> inProgress
+    )
+    {
+        // Field indices match the ISerdeInfo, which includes members skipped when serializing.
+        var members = SymbolUtilities.GetDataMembers(baseType, SerdeUsage.Both, context);
+        var writeStatements = new SourceBuilder();
+        var skipConditions = AppendMemberWrites(
+            context,
+            baseType,
+            members,
+            "value",
+            inProgress,
+            writeStatements
+        );
+        var tagIndex = members.Count;
+        var contentIndex = tagIndex + 1;
+
+        var caseTypes = SymbolUtilities.GetDUTypeMembers(baseType);
+        var casesBuilder = new SourceBuilder();
+        var noContentCases = new List<string>();
+        foreach (var t in caseTypes)
+        {
+            var tString = t.ToDisplayString();
+            var tagValue = SymbolDisplay.FormatLiteral(
+                SerdeImplRoslynGenerator.GetSerdeName(t),
+                quote: true
+            );
+            var hasContent = SerdeInfoGenerator.HasContent(t, context);
+            casesBuilder.AppendLine(hasContent ? $"case {tString} c:" : $"case {tString}:");
+            casesBuilder.AppendLine($"    _l_type.WriteString(_l_info, {tagIndex}, {tagValue});");
+            if (hasContent)
+            {
+                casesBuilder.AppendLine(
+                    $"    _l_type.WriteValue<{tString}, {SerdeInfoGenerator.GetUnionProxyName(t)}>(_l_info, {contentIndex}, c);"
+                );
+            }
+            else
+            {
+                noContentCases.Add(tString);
+            }
+            casesBuilder.AppendLine("    break;");
+        }
+
+        if (noContentCases.Count > 0)
+        {
+            skipConditions.Add($"value is {string.Join(" or ", noContentCases)}");
+        }
+        var writeType = GenWriteType(members.Count(m => !m.SkipSerialize) + 2, skipConditions);
+
+        return new SourceBuilder(
+            $$"""
+            void ISerialize<{{baseType.ToDisplayString()}}>.Serialize({{baseType.ToDisplayString()}} value, ISerializer serializer)
+            {
+                var _l_info = global::Serde.SerdeInfoProvider.GetInfo(this);
+                {{writeType}}
+                {{writeStatements}}
+                switch (value)
+                {
+                    {{casesBuilder}}
+                }
+                _l_type.End(_l_info);
+            }
+
+            """
+        );
     }
 
     /// <summary>

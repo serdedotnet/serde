@@ -37,7 +37,8 @@ internal static class SerdeInfoGenerator
         GeneratorExecutionContext context,
         SerdeUsage usage,
         ITypeSymbol? initializerScope,
-        ImmutableList<(ITypeSymbol Receiver, ITypeSymbol Containing)> inProgress
+        ImmutableList<(ITypeSymbol Receiver, ITypeSymbol Containing)> inProgress,
+        string? adjacentCaseName = null
     )
     {
         if (receiverType.IsAbstract)
@@ -98,10 +99,10 @@ internal static class SerdeInfoGenerator
         // type, not the proxy (which is an implementation detail). Type-level
         // attributes and member reflection still come from the proxy, since
         // that is where serde configuration and the mirrored members live.
-        var identityName = (foreignType ?? receiverType).Name;
+        var identityName = adjacentCaseName ?? (foreignType ?? receiverType).Name;
         List<string> makeArgs =
         [
-            $"\"{identityName}\"",
+            SymbolDisplay.FormatLiteral(identityName, quote: true),
             $"typeof({reflectionTypeString}).GetCustomAttributesData()",
         ];
 
@@ -304,9 +305,37 @@ internal static class SerdeInfoGenerator
     )
     {
         var typeMembers = SymbolUtilities.GetDUTypeMembers(receiverType);
+        bool adjacent = SymbolUtilities.IsAdjacentlyTaggedUnion(receiverType);
         var originalCtx = new TypeDeclContext(typeDecl);
+        var caseUsage = adjacent && usage == SerdeUsage.Both ? SerdeUsage.Serialize : usage;
+        var caseInfos = new List<string>();
+        var proxyDefs = new StringBuilder();
         foreach (var m in typeMembers)
         {
+            var caseProgress = inProgress.Add((m, receiverType));
+            var caseName = adjacent ? SerdeImplRoslynGenerator.GetSerdeName(m) : null;
+            if (adjacent && caseUsage == SerdeUsage.Deserialize)
+            {
+                // The payload reader decodes fields without constructing the case, so there is
+                // no standalone case provider to supply its metadata.
+                var fields = GetFieldEntries(
+                    m,
+                    caseUsage,
+                    emitOrdinals: true,
+                    context,
+                    initializerScope,
+                    caseProgress
+                );
+                caseInfos.Add(
+                    MakeCustomInfo(
+                        GetReflectionTypeString(m),
+                        SymbolDisplay.FormatLiteral(caseName!, quote: true),
+                        fields
+                    )
+                );
+                continue;
+            }
+
             var proxyName = GetUnionProxyName(m);
             string typeName = originalCtx.Name;
             var typeKind = originalCtx.Kind;
@@ -328,38 +357,64 @@ partial {{declKeywords}} {{typeName}}{{originalCtx.TypeParameterList}}
             var newCtx = TypeDeclContext.FromFile(nestedType.ToString(), proxyName);
             // The case's proxy is nested in the union, so it shares the union's initializer scope.
             SerdeImplRoslynGenerator.GenerateInfoAndSerdeImpls(
-                usage,
+                caseUsage,
                 context,
                 newCtx,
                 m,
                 foreignType: null,
                 initializerScope,
-                inProgress.Add((m, receiverType))
+                caseProgress,
+                caseName: caseName
             );
-            var serdeObjFqn = $"{newCtx.GetFqn()}.{usage.GetSerdeObjName()}";
+            var serdeObjFqn = $"{newCtx.GetFqn()}.{caseUsage.GetSerdeObjName()}";
             SerdeImplRoslynGenerator.GenerateProviderImpls(
-                usage,
+                caseUsage,
                 context,
                 serdeObjFqn,
                 newCtx,
                 m,
                 foreignType: null
             );
+            string infoName = usage.HasFlag(SerdeUsage.Serialize) ? "Serialize" : "Deserialize";
+            caseInfos.Add(
+                $"global::Serde.SerdeInfoProvider.Get{infoName}Info<{m.ToDisplayString()}, {proxyName}>()"
+            );
+            string attrString = usage switch
+            {
+                SerdeUsage.Both => "Serde",
+                SerdeUsage.Serialize => "Serialize",
+                SerdeUsage.Deserialize => "Deserialize",
+            };
+            proxyDefs.AppendLine($"[global::Serde.Generate{attrString}]");
+            proxyDefs.AppendLine($"private sealed partial class {proxyName} {{}}");
         }
 
-        var bodies = new SourceBuilder(
-            $$"""
-private static global::Serde.ISerdeInfo s_serdeInfo { get; } = Serde.SerdeInfo.MakeUnion(
-    "{{SerdeImplRoslynGenerator.GetSerdeName(receiverType)}}",
+        var members = string.Join("," + Utilities.NewLine, caseInfos);
+        var typeNameLiteral = SymbolDisplay.FormatLiteral(
+            SerdeImplRoslynGenerator.GetSerdeName(receiverType),
+            quote: true
+        );
+        var declarations = new SourceBuilder();
+        var unionInfo = adjacent
+            ? GetAdjacentlyTaggedInfo()
+            : new SourceBuilder(
+                $$"""
+Serde.SerdeInfo.MakeUnion(
+    {{typeNameLiteral}},
     typeof({{receiverType.ToDisplayString()}}).GetCustomAttributesData(),
     System.Collections.Immutable.ImmutableArray.Create<global::Serde.ISerdeInfo>(
-        {{GetMembersInfos()}}
+        {{members}}
     )
-);
-
-{{GetProxyDefs()}}
+)
 """
+            );
+        var bodies = new SourceBuilder(
+            $$"""{{declarations}}private static global::Serde.ISerdeInfo s_serdeInfo { get; } = {{unionInfo}};"""
         );
+        if (proxyDefs.Length != 0)
+        {
+            bodies.Append(Utilities.NewLine + Utilities.NewLine + proxyDefs);
+        }
 
         var typeDeclContext = new TypeDeclContext(typeDecl);
         var (fileName, newType) = SerdeImplRoslynGenerator.MakePartialDecl(
@@ -372,36 +427,75 @@ private static global::Serde.ISerdeInfo s_serdeInfo { get; } = Serde.SerdeInfo.M
 
         return;
 
-        string GetMembersInfos()
+        // An adjacently tagged union is a custom type whose fields are the members of the union
+        // type, followed by the tag (the case name) and the content (the case itself).
+        SourceBuilder GetAdjacentlyTaggedInfo()
         {
-            string infoName = usage.HasFlag(SerdeUsage.Serialize) ? "Serialize" : "Deserialize";
-            return string.Join(
-                "," + Utilities.NewLine,
-                typeMembers.Select(m =>
-                    $"global::Serde.SerdeInfoProvider.Get{infoName}Info<{m.ToDisplayString()}, {GetUnionProxyName(m)}>()"
-                )
+            var options = SymbolUtilities.GetTypeOptions(receiverType);
+            var infoUsage = usage.HasFlag(SerdeUsage.Serialize)
+                ? SerdeUsage.Serialize
+                : SerdeUsage.Deserialize;
+            var entries = GetFieldEntries(
+                receiverType,
+                infoUsage,
+                emitOrdinals: false,
+                context,
+                initializerScope,
+                inProgress
+            );
+            var tag = SymbolDisplay.FormatLiteral(options.Tag!, quote: true);
+            var content = SymbolDisplay.FormatLiteral(options.Content!, quote: true);
+            declarations.AppendLine(
+                $$"""
+                private static readonly global::Serde.IAdjacentUnionSerdeInfo s_adjacentUnion = Serde.SerdeInfo.MakeAdjacentUnion(
+                    {{typeNameLiteral}},
+                    typeof({{receiverType.ToDisplayString()}}).GetCustomAttributesData(),
+                    System.Collections.Immutable.ImmutableArray.Create<global::Serde.ISerdeInfo>(
+                        {{members}}
+                    ),
+                    {{tag}}
+                );
+                """
+            );
+            entries.Add($"new({tag}, global::Serde.StringProxy.SerdeInfo)");
+            var contentEntry = $"new({content}, s_adjacentUnion)";
+            if (typeMembers.Any(m => !HasContent(m, context)))
+            {
+                contentEntry += " { IsOptional = true }";
+            }
+            entries.Add(contentEntry);
+
+            return new SourceBuilder(
+                MakeCustomInfo(receiverType.ToDisplayString(), typeNameLiteral, entries)
             );
         }
 
-        string GetProxyDefs()
-        {
-            string attrString = usage switch
-            {
-                SerdeUsage.Both => "Serde",
-                SerdeUsage.Serialize => "Serialize",
-                SerdeUsage.Deserialize => "Deserialize",
-            };
-            var sb = new StringBuilder();
-            foreach (var m in typeMembers)
-            {
-                sb.AppendLine($"[global::Serde.Generate{attrString}]");
-                sb.AppendLine($"private sealed partial class {GetUnionProxyName(m)} {{}}");
-            }
-            return sb.ToString();
-        }
+        static string MakeCustomInfo(
+            string reflectionType,
+            string nameLiteral,
+            List<string> entries
+        ) =>
+            FormatList(
+                "Serde.SerdeInfo.MakeCustom(",
+                [
+                    nameLiteral,
+                    $"typeof({reflectionType}).GetCustomAttributesData()",
+                    FormatList("new global::Serde.SerdeInfo.FieldInfo[] {", entries, "}"),
+                ],
+                ")"
+            );
     }
 
     internal static string GetUnionProxyName(INamedTypeSymbol member) => $"_m_{member.Name}Proxy";
+
+    /// <summary>
+    /// Whether a case of an adjacently tagged union writes a content field. Cases without any
+    /// members of their own omit it.
+    /// </summary>
+    internal static bool HasContent(
+        INamedTypeSymbol unionCase,
+        GeneratorExecutionContext context
+    ) => SymbolUtilities.GetDataMembers(unionCase, SerdeUsage.Both, context).Count != 0;
 
     private static string? GetWrapperName(
         DataMemberSymbol m,
