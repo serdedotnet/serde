@@ -10,6 +10,8 @@ internal record TypeOptions
     public MemberFormat MemberFormat { get; init; } = MemberFormat.CamelCase;
     public bool SerializeNull { get; init; } = false;
     public string? Rename { get; init; } = null;
+    public string? Tag { get; init; } = null;
+    public string? Content { get; init; } = null;
 }
 
 internal readonly record struct MemberOptions()
