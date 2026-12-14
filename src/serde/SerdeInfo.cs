@@ -245,6 +245,20 @@ public static class SerdeInfo
         ImmutableArray<ISerdeInfo> caseInfos
     ) => new UnionSerdeInfo(typeName, typeAttributes, caseInfos);
 
+    /// <summary>
+    /// Make an ISerdeInfo that represents a union payload selected by a sibling field.
+    /// </summary>
+    public static IAdjacentUnionSerdeInfo MakeAdjacentUnion(
+        string typeName,
+        IList<CustomAttributeData> typeAttributes,
+        ImmutableArray<ISerdeInfo> caseInfos,
+        string tagName
+    )
+    {
+        ArgumentNullException.ThrowIfNull(tagName);
+        return new AdjacentUnionSerdeInfo(typeName, typeAttributes, caseInfos, tagName);
+    }
+
     private sealed record PrimitiveInfo(string Name, PrimitiveKind PrimitiveKind) : INoFieldsInfo
     {
         PrimitiveKind? ISerdeInfo.PrimitiveKind => PrimitiveKind;
@@ -299,6 +313,7 @@ public static class SerdeInfoExtensions
     public static ISerdeInfo WithName(this ISerdeInfo @this, string newName) =>
         @this switch
         {
+            IAdjacentUnionSerdeInfo adjacent => new RenamedAdjacentUnionInfo(adjacent, newName),
             IUnionSerdeInfo union => new RenamedUnionInfo(union, newName),
             _ => new WrappingInfo(@this, newName),
         };
@@ -379,7 +394,15 @@ file class RenamedUnionInfo(IUnionSerdeInfo union, string name)
     : WrappingInfo(union, name),
         IUnionSerdeInfo
 {
+    public UnionKind UnionKind => ((IUnionSerdeInfo)Underlying).UnionKind;
     public ImmutableArray<ISerdeInfo> CaseInfos => ((IUnionSerdeInfo)Underlying).CaseInfos;
+}
+
+file sealed class RenamedAdjacentUnionInfo(IAdjacentUnionSerdeInfo union, string name)
+    : RenamedUnionInfo(union, name),
+        IAdjacentUnionSerdeInfo
+{
+    public string TagName => ((IAdjacentUnionSerdeInfo)Underlying).TagName;
 }
 
 file interface INoFieldsInfo : ISerdeInfo
@@ -616,7 +639,7 @@ file sealed record TypeWithFieldsInfo : ISerdeInfo
     }
 }
 
-file sealed class UnionSerdeInfo(
+file class UnionSerdeInfo(
     string name,
     IList<CustomAttributeData> attributes,
     ImmutableArray<ISerdeInfo> caseInfos
@@ -654,4 +677,14 @@ file sealed class UnionSerdeInfo(
         }
         return ITypeDeserializer.IndexNotFound;
     }
+}
+
+file sealed class AdjacentUnionSerdeInfo(
+    string name,
+    IList<CustomAttributeData> attributes,
+    ImmutableArray<ISerdeInfo> caseInfos,
+    string tagName
+) : UnionSerdeInfo(name, attributes, caseInfos), IAdjacentUnionSerdeInfo
+{
+    public string TagName => tagName;
 }
