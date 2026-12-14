@@ -113,6 +113,11 @@ public sealed partial class SerdeInfoTests
     public void TestUnionInfo()
     {
         var info = SerdeInfoProvider.GetDeserializeInfo<UnionBase>();
+        var union = Assert.IsAssignableFrom<IUnionSerdeInfo>(info);
+        Assert.Equal(UnionKind.External, union.UnionKind);
+        var renamed = Assert.IsAssignableFrom<IUnionSerdeInfo>(info.WithName("Renamed"));
+        Assert.Equal(UnionKind.External, renamed.UnionKind);
+        Assert.Equal(union.CaseInfos, renamed.CaseInfos);
         Assert.Equal(nameof(UnionBase), info.Name);
         Assert.Equal(2, info.FieldCount);
         Assert.Equal(0, info.TryGetIndex("A"u8));

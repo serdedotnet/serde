@@ -1,0 +1,23 @@
+﻿{
+  Diagnostics: [
+    {
+      Location: /*
+    {
+        public new string Shared { get; init; } = "";
+                          ^^^^^^
+    }
+*/
+ : (12,26)-(12,32),
+      Message: Case member 'Shared' conflicts with a shared member in adjacently tagged union 'Base'.,
+      Severity: Error,
+      Descriptor: {
+        Id: ERR_AdjacentCaseMemberConflict,
+        Title: ,
+        MessageFormat: Case member 'Shared' conflicts with a shared member in adjacently tagged union 'Base'.,
+        Category: Serde,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    }
+  ]
+}
