@@ -297,7 +297,11 @@ public static class SerdeInfo
 public static class SerdeInfoExtensions
 {
     public static ISerdeInfo WithName(this ISerdeInfo @this, string newName) =>
-        new WrappingInfo(@this, newName);
+        @this switch
+        {
+            IUnionSerdeInfo union => new RenamedUnionInfo(union, newName),
+            _ => new WrappingInfo(@this, newName),
+        };
 }
 
 /// <summary>
@@ -339,8 +343,9 @@ file sealed record NullableSerdeInfo(ISerdeInfo UnderlyingInfo) : ISerdeInfo
 /// <summary>
 /// Wraps an existing <see cref="ISerdeInfo"/> with a new name.
 /// </summary>
-file sealed class WrappingInfo(ISerdeInfo underlying, string name) : ISerdeInfo
+file class WrappingInfo(ISerdeInfo underlying, string name) : ISerdeInfo
 {
+    protected ISerdeInfo Underlying => underlying;
     public string Name => name;
     public InfoKind Kind => underlying.Kind;
     public PrimitiveKind? PrimitiveKind => underlying.PrimitiveKind;
@@ -368,6 +373,13 @@ file sealed class WrappingInfo(ISerdeInfo underlying, string name) : ISerdeInfo
 #pragma warning disable SerdeExperimentalFieldInfo
     public ISerdeInfo GetFieldInfo(int index) => underlying.GetFieldInfo(index);
 #pragma warning restore SerdeExperimentalFieldInfo
+}
+
+file class RenamedUnionInfo(IUnionSerdeInfo union, string name)
+    : WrappingInfo(union, name),
+        IUnionSerdeInfo
+{
+    public ImmutableArray<ISerdeInfo> CaseInfos => ((IUnionSerdeInfo)Underlying).CaseInfos;
 }
 
 file interface INoFieldsInfo : ISerdeInfo
