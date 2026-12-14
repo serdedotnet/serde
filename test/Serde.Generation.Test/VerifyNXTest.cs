@@ -17,21 +17,17 @@ namespace VerifyNXTest
             string typeName,
             string methodName,
             string sourceFile
-        ) =>
-            new SettingsTask(
-                settings,
-                async resolvedSettings =>
-                {
-                    using var verifier = new InnerVerifier(
-                        sourceFile,
-                        resolvedSettings,
-                        typeName,
-                        methodName,
-                        methodParameters: null,
-                        new PathInfo()
-                    );
-                    return await verifier.Verify(target);
-                }
-            );
+        ) => new SettingsTask(settings, async resolvedSettings =>
+            {
+                using var verifier = new InnerVerifier(
+                    sourceFile,
+                    resolvedSettings,
+                    typeName,
+                    methodName,
+                    methodParameters: null,
+                    new PathInfo()
+                );
+                return await verifier.Verify(target);
+            });
     }
 }
