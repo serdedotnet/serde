@@ -152,6 +152,16 @@ public enum PrimitiveKind
     F16,
 }
 
+/// <summary>How the active case of a closed union is selected.</summary>
+public enum UnionKind
+{
+    /// <summary>The field containing the case payload identifies the case.</summary>
+    External,
+
+    /// <summary>A sibling field identifies the case. See <see cref="IAdjacentUnionSerdeInfo"/>.</summary>
+    Adjacent,
+}
+
 /// <summary>
 /// Provides info for a "closed union" of types that can be serialized or deserialized.
 /// </summary>
@@ -161,5 +171,26 @@ public interface IUnionSerdeInfo : ISerdeInfo
 
     PrimitiveKind? ISerdeInfo.PrimitiveKind => null;
 
+    /// <summary>
+    /// The tagging convention. Metadata returning <see cref="Serde.UnionKind.Adjacent"/> must
+    /// implement <see cref="IAdjacentUnionSerdeInfo"/>.
+    /// </summary>
+    UnionKind UnionKind => UnionKind.External;
+
     ImmutableArray<ISerdeInfo> CaseInfos { get; }
+}
+
+/// <summary>
+/// Describes the bare payload of an adjacently tagged union. The containing record exposes this
+/// descriptor on the content field. Resolve <see cref="TagName"/> on that record to find the
+/// discriminator, then look up its value on this descriptor to select a case.
+/// </summary>
+public interface IAdjacentUnionSerdeInfo : IUnionSerdeInfo
+{
+    UnionKind IUnionSerdeInfo.UnionKind => UnionKind.Adjacent;
+
+    /// <summary>
+    /// Name of the discriminator field. Look up its value on this union to obtain a case index.
+    /// </summary>
+    string TagName { get; }
 }

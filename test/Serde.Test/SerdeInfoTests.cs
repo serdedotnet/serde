@@ -113,6 +113,11 @@ public sealed partial class SerdeInfoTests
     public void TestUnionInfo()
     {
         var info = SerdeInfoProvider.GetDeserializeInfo<UnionBase>();
+        var union = Assert.IsAssignableFrom<IUnionSerdeInfo>(info);
+        Assert.Equal(UnionKind.External, union.UnionKind);
+        var renamed = Assert.IsAssignableFrom<IUnionSerdeInfo>(info.WithName("Renamed"));
+        Assert.Equal(UnionKind.External, renamed.UnionKind);
+        Assert.Equal(union.CaseInfos, renamed.CaseInfos);
         Assert.Equal(nameof(UnionBase), info.Name);
         Assert.Equal(2, info.FieldCount);
         Assert.Equal(0, info.TryGetIndex("A"u8));
@@ -121,18 +126,16 @@ public sealed partial class SerdeInfoTests
         var aInfo = info.GetFieldInfo(0);
         Assert.Equal(nameof(UnionBase.A), aInfo.Name);
         Assert.Equal(aInfo.Attributes, info.GetFieldAttributes(0));
-        var attr = Assert.Single(
-            aInfo.Attributes,
-            a => a.AttributeType == typeof(DefaultValueAttribute)
+        var attr = Assert.Single(aInfo.Attributes, a =>
+            a.AttributeType == typeof(DefaultValueAttribute)
         );
         Assert.Equal("A", attr.ConstructorArguments[0].Value);
 
         var bInfo = info.GetFieldInfo(1);
         Assert.Equal(nameof(UnionBase.B), bInfo.Name);
         Assert.Equal(bInfo.Attributes, info.GetFieldAttributes(1));
-        attr = Assert.Single(
-            bInfo.Attributes,
-            a => a.AttributeType == typeof(DefaultValueAttribute)
+        attr = Assert.Single(bInfo.Attributes, a =>
+            a.AttributeType == typeof(DefaultValueAttribute)
         );
         Assert.Equal("B", attr.ConstructorArguments[0].Value);
     }

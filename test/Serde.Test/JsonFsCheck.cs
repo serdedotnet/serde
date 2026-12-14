@@ -747,12 +747,8 @@ public static class DeepEquals
             /// omit-null behavior roughly 50% of the time.
             /// </summary>
             public static Gen<TestType> GenNullable { get; } =
-                Gen.Select(
-                    GenPrimitive,
-                    Gen.Bool,
-                    Gen.Bool,
-                    (p, isNull, serializeNull) =>
-                        (TestType)new TestNullable(p, isNull, serializeNull)
+                Gen.Select(GenPrimitive, Gen.Bool, Gen.Bool, (p, isNull, serializeNull) =>
+                    (TestType)new TestNullable(p, isNull, serializeNull)
                 );
 
             public static Gen<TestType> GenType { get; } =

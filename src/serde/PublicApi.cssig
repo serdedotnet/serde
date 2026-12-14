@@ -358,6 +358,10 @@ namespace Serde
         public static Serde.I8Proxy Instance { get; }
         public static Serde.ISerdeInfo SerdeInfo { get; }
     }
+    public interface IAdjacentUnionSerdeInfo : Serde.IUnionSerdeInfo
+    {
+        string TagName { get; }
+    }
     public interface IDeserialize<T>
     {
         T Deserialize(Serde.IDeserializer deserializer);
@@ -600,6 +604,7 @@ namespace Serde
     public interface IUnionSerdeInfo
     {
         System.Collections.Immutable.ImmutableArray<Serde.ISerdeInfo> CaseInfos { get; }
+        Serde.UnionKind UnionKind { get; }
     }
     public static class ImmutableArrayProxy
     {
@@ -777,6 +782,7 @@ namespace Serde
     }
     public static class SerdeInfo
     {
+        public static Serde.IAdjacentUnionSerdeInfo MakeAdjacentUnion(string typeName, System.Collections.Generic.IList<System.Reflection.CustomAttributeData> typeAttributes, System.Collections.Immutable.ImmutableArray<Serde.ISerdeInfo> caseInfos, string tagName);
         [System.Obsolete("Use MakeCustom with ReadOnlySpan<FieldInfo> instead.")]
         public static Serde.ISerdeInfo MakeCustom(string typeName, System.Collections.Generic.IList<System.Reflection.CustomAttributeData> typeAttributes, System.ReadOnlySpan<(string SerializeName, Serde.ISerdeInfo SerdeInfo)> fields);
         public static Serde.ISerdeInfo MakeCustom(string typeName, System.Collections.Generic.IList<System.Reflection.CustomAttributeData> typeAttributes, System.ReadOnlySpan<(string SerializeName, Serde.ISerdeInfo SerdeInfo, System.Collections.Generic.IList<System.Reflection.CustomAttributeData> FieldAttributes)> fields);
@@ -837,7 +843,9 @@ namespace Serde
         public bool AllowDuplicateKeys { get; init; }
         public bool DenyUnknownMembers { get; init; }
         public bool SerializeNull { get; init; }
+        public string? Content { get; init; }
         public string? Rename { get; init; }
+        public string? Tag { get; init; }
     }
     public static class SerializeProvider
     {
@@ -987,6 +995,11 @@ namespace Serde
     {
         public Serde.ISerdeInfo SerdeInfo { get; }
         public System.Collections.Immutable.ImmutableArray<int> MissingFieldIndices { get; }
+    }
+    public enum UnionKind
+    {
+        External = 0,
+        Adjacent = 1,
     }
     public sealed class UseProxy()
     {

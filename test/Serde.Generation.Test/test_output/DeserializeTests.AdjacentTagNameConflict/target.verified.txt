@@ -1,0 +1,42 @@
+﻿{
+  Diagnostics: [
+    {
+      Location: /*
+[SerdeTypeOptions(Tag = "name", Content = "c")]
+abstract partial record Base
+                        ^^^^
+{
+*/
+ : (4,24)-(4,28),
+      Message: The field name 'name' is used more than once in 'Base'. The 'Tag' and 'Content' names must be different from each other and from the names of the union's members.,
+      Severity: Error,
+      Descriptor: {
+        Id: ERR_AdjacentTagNameConflict,
+        Title: ,
+        MessageFormat: The field name 'name' is used more than once in 'Base'. The 'Tag' and 'Content' names must be different from each other and from the names of the union's members.,
+        Category: Serde,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    },
+    {
+      Location: /*
+[SerdeTypeOptions(Tag = "same", Content = "same")]
+abstract partial record Base2
+                        ^^^^^
+{
+*/
+ : (15,24)-(15,29),
+      Message: The field name 'same' is used more than once in 'Base2'. The 'Tag' and 'Content' names must be different from each other and from the names of the union's members.,
+      Severity: Error,
+      Descriptor: {
+        Id: ERR_AdjacentTagNameConflict,
+        Title: ,
+        MessageFormat: The field name 'same' is used more than once in 'Base2'. The 'Tag' and 'Content' names must be different from each other and from the names of the union's members.,
+        Category: Serde,
+        DefaultSeverity: Error,
+        IsEnabledByDefault: true
+      }
+    }
+  ]
+}

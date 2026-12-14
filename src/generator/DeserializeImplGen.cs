@@ -28,8 +28,15 @@ namespace Serde
 
             if (receiverType.IsAbstract)
             {
-                var memberDecl = GenUnionDeserializeMethod((INamedTypeSymbol)receiverType);
-                return memberDecl;
+                var unionType = (INamedTypeSymbol)receiverType;
+                return SymbolUtilities.IsAdjacentlyTaggedUnion(unionType)
+                    ? GenAdjacentlyTaggedUnionDeserializeMethod(
+                        context,
+                        unionType,
+                        initializerScope,
+                        inProgress
+                    )
+                    : GenUnionDeserializeMethod(unionType);
             }
 
             // Generate members for IDeserialize.Deserialize implementation
@@ -113,6 +120,269 @@ namespace Serde
         }
 
         /// <summary>
+        /// Generates the method body for deserializing an adjacently tagged union. The members of
+        /// the union type are read like a custom type. The tag selects the case, and the content
+        /// is read as that case, so the tag must come before the content. Construct the selected
+        /// case once the shared members and payload have been decoded.
+        /// </summary>
+        private static SourceBuilder GenAdjacentlyTaggedUnionDeserializeMethod(
+            GeneratorExecutionContext context,
+            INamedTypeSymbol type,
+            ITypeSymbol? initializerScope,
+            ImmutableList<(ITypeSymbol Receiver, ITypeSymbol Containing)> inProgress
+        )
+        {
+            var typeFqn = type.ToDisplayString();
+            var members = SymbolUtilities.GetDataMembers(type, SerdeUsage.Both, context);
+            var options = SymbolUtilities.GetTypeOptions(type);
+            var tagIndex = members.Count;
+            var contentIndex = tagIndex + 1;
+
+            var caseTypes = SymbolUtilities.GetDUTypeMembers(type);
+            var tagArms = new SourceBuilder();
+            var readContentArms = new SourceBuilder();
+            var payloadLocals = new SourceBuilder();
+            var payloadDeserializers = new SourceBuilder();
+            var constructionArms = new SourceBuilder();
+            for (int i = 0; i < caseTypes.Length; i++)
+            {
+                var t = caseTypes[i];
+                var tString = t.ToDisplayString();
+                var payloadName = $"_m_AdjacentPayload{i}";
+                var payloadDeserializerName = $"_m_AdjacentPayloadDeserializer{i}";
+                var payloadLocalName = $"_l_adjacentPayload{i}";
+                var payloadMembers = SymbolUtilities.GetDataMembers(t, SerdeUsage.Both, context);
+                var decodedMembers = payloadMembers.Where(m => !m.SkipDeserialize).ToList();
+                bool hasMemberConflict = false;
+
+                foreach (var payloadMember in payloadMembers)
+                {
+                    if (members.Any(m => m.Name == payloadMember.Name))
+                    {
+                        hasMemberConflict = true;
+                        context.ReportDiagnostic(
+                            CreateDiagnostic(
+                                DiagId.ERR_AdjacentCaseMemberConflict,
+                                payloadMember.Locations[0],
+                                payloadMember.Name,
+                                type
+                            )
+                        );
+                    }
+                }
+
+                tagArms.AppendLine(
+                    $"{SymbolDisplay.FormatLiteral(GetSerdeName(t), quote: true)} => {i},"
+                );
+                readContentArms.AppendLine(
+                    $"""
+                    case {i}:
+                        {payloadLocalName} = typeDeserialize.ReadValue<{payloadName}>({TypeInfoLocalName}, {IndexLocalName}, {payloadDeserializerName}.Instance);
+                        break;
+                    """
+                );
+                payloadLocals.AppendLine($"{payloadName}? {payloadLocalName} = null;");
+
+                var payloadFields = new SourceBuilder();
+                var payloadConstructorParameters = new SourceBuilder();
+                var payloadConstructorAssignments = new SourceBuilder();
+                var payloadArguments = new List<string>();
+                for (int fieldIndex = 0; fieldIndex < decodedMembers.Count; fieldIndex++)
+                {
+                    var memberType = decodedMembers[fieldIndex]
+                        .Type.WithNullableAnnotation(decodedMembers[fieldIndex].NullableAnnotation)
+                        .ToDisplayString();
+                    var fieldName = $"_f{fieldIndex}";
+                    var parameterName = $"p{fieldIndex}";
+                    payloadFields.AppendLine($"internal readonly {memberType} {fieldName};");
+                    payloadConstructorParameters.Append(fieldIndex == 0 ? "" : ", ");
+                    payloadConstructorParameters.Append($"{memberType} {parameterName}");
+                    payloadConstructorAssignments.AppendLine(
+                        $"this.{fieldName} = {parameterName};"
+                    );
+                    payloadArguments.Add(GetLocalName(decodedMembers[fieldIndex]));
+                }
+
+                var payloadStruct = new SourceBuilder(
+                    $$"""
+                    private readonly struct {{payloadName}}
+                    {
+                        {{payloadFields}}
+                        {{(
+                        decodedMembers.Count == 0
+                            ? ""
+                            : $"internal {payloadName}({payloadConstructorParameters}) {{ {payloadConstructorAssignments} }}"
+                    )}}
+                    }
+                    """
+                );
+
+                var (payloadLocalsForRead, payloadReadLoop, payloadRequiredMask) = GenReadFields(
+                    context,
+                    t,
+                    payloadMembers,
+                    initializerScope,
+                    inProgress.Add((t, type)),
+                    extraFields: []
+                );
+                payloadDeserializers.AppendLine(
+                    $$"""
+                    {{payloadStruct}}
+
+                    private sealed class {{payloadDeserializerName}} : IDeserialize<{{payloadName}}>
+                    {
+                        internal static readonly {{payloadDeserializerName}} Instance = new();
+
+                        public ISerdeInfo SerdeInfo => s_adjacentUnion.CaseInfos[{{i}}];
+
+                        public {{payloadName}} Deserialize(IDeserializer deserializer)
+                        {
+                            {{payloadLocalsForRead}}
+                            {{payloadReadLoop}}
+                            if (({{AssignedVarName}} & {{FormatMask(
+                        payloadRequiredMask
+                    )}}) != {{FormatMask(payloadRequiredMask)}})
+                            {
+                                throw Serde.DeserializeException.UnassignedMember({{AssignedVarName}}, {{FormatMask(
+                        payloadRequiredMask
+                    )}}, {{TypeInfoLocalName}});
+                            }
+                            return {{(
+                        payloadArguments.Count == 0
+                            ? $"new {payloadName}()"
+                            : $"new {payloadName}({string.Join(", ", payloadArguments)})"
+                    )}};
+                        }
+                    }
+                    """
+                );
+
+                if (hasMemberConflict)
+                {
+                    constructionArms.AppendLine(
+                        $"case {i}: throw new InvalidOperationException(\"Cannot construct an adjacent union case with a shared-member name conflict.\");"
+                    );
+                    continue;
+                }
+
+                var constructorMembers = new List<DataMemberSymbol>(members);
+                constructorMembers.AddRange(payloadMembers);
+                string ConstructionLocalName(DataMemberSymbol member)
+                {
+                    for (int fieldIndex = 0; fieldIndex < decodedMembers.Count; fieldIndex++)
+                    {
+                        if (
+                            SymbolEqualityComparer.Default.Equals(
+                                member.Symbol,
+                                decodedMembers[fieldIndex].Symbol
+                            )
+                        )
+                        {
+                            return $"{payloadLocalName}.GetValueOrDefault()._f{fieldIndex}";
+                        }
+                    }
+                    return GetLocalName(member);
+                }
+
+                var creation = GenerateTypeCreation(
+                    context,
+                    tString,
+                    t,
+                    constructorMembers,
+                    assignedMask: null,
+                    getLocalName: ConstructionLocalName
+                );
+                constructionArms.AppendLine(
+                    $$"""
+                    case {{i}}:
+                    {
+                        {{creation}}
+                        return newType;
+                    }
+                    """
+                );
+            }
+
+            var tagBeforeContent =
+                $"Expected '{options.Tag}' before '{options.Content}' in type '{GetSerdeName(type)}'.";
+            var readTag = new SourceBuilder(
+                $$"""
+                _l_case = typeDeserialize.ReadString({{TypeInfoLocalName}}, {{IndexLocalName}}) switch
+                {
+                    {{tagArms}}
+                    var _l_tag => throw Serde.DeserializeException.UnknownMember(_l_tag, {{TypeInfoLocalName}}),
+                };
+                """
+            );
+            var readContent = new SourceBuilder(
+                $$"""
+                switch (_l_case)
+                {
+                    {{readContentArms}}
+                    default:
+                        throw new Serde.DeserializeException({{SymbolDisplay.FormatLiteral(
+                    tagBeforeContent,
+                    quote: true
+                )}});
+                };
+                """
+            );
+            var (locals, readLoop, memberMask) = GenReadFields(
+                context,
+                type,
+                members,
+                initializerScope,
+                inProgress,
+                [(tagIndex, readTag.ToString(), true), (contentIndex, readContent.ToString(), true)]
+            );
+            // The tag is always required. The content is required unless the case has no members,
+            // which is checked once the case is known.
+            var requiredMask = FormatMask(memberMask | (1L << tagIndex));
+            var contentMask = FormatMask(1L << contentIndex);
+            var contentRequired = string.Join(
+                " || ",
+                caseTypes
+                    .Select((caseType, index) => (caseType, index))
+                    .Where(pair => SerdeInfoGenerator.HasContent(pair.caseType, context))
+                    .Select(pair => $"_l_case == {pair.index}")
+            );
+            var contentPresenceCheck =
+                contentRequired.Length == 0
+                    ? ""
+                    : $$"""
+                        if (({{AssignedVarName}} & {{contentMask}}) == 0 && ({{contentRequired}}))
+                        {
+                            throw Serde.DeserializeException.UnassignedMember({{AssignedVarName}}, {{requiredMask}} | {{contentMask}}, {{TypeInfoLocalName}});
+                        }
+                        """;
+
+            return new SourceBuilder(
+                $$"""
+{{typeFqn}} IDeserialize<{{typeFqn}}>.Deserialize(IDeserializer deserializer)
+{
+    {{locals}}
+    {{payloadLocals}}
+    int _l_case = -1;
+    {{readLoop}}
+    if (({{AssignedVarName}} & {{requiredMask}}) != {{requiredMask}})
+    {
+        throw Serde.DeserializeException.UnassignedMember({{AssignedVarName}}, {{requiredMask}}, {{TypeInfoLocalName}});
+    }
+    {{contentPresenceCheck}}
+    switch (_l_case)
+    {
+        {{constructionArms}}
+        default:
+            throw new InvalidOperationException($"Unexpected case: {_l_case}");
+    }
+}
+
+{{payloadDeserializers}}
+"""
+            );
+        }
+
+        /// <summary>
         /// Generates
         /// <code>
         /// T IDeserialize&lt;T&gt;.Deserialize(IDeserializer deserializer)
@@ -148,37 +418,26 @@ namespace Serde
         {
             Debug.Assert(type.TypeKind != TypeKind.Enum);
 
-            var classScopeProxyMap = ProxyMap.FromSymbol(type);
-
             var members = SymbolUtilities.GetDataMembers(type, SerdeUsage.Both, context);
             var typeFqn = typeSyntax.ToString();
-            var assignedVarType = members.Count switch
-            {
-                <= 8 => "byte",
-                <= 16 => "ushort",
-                <= 32 => "uint",
-                <= 64 => "ulong",
-                _ => throw new InvalidOperationException("Too many members in type"),
-            };
-            var (cases, locals, requiredMask) = InitCasesAndLocals();
+            var (locals, readLoop, requiredMask) = GenReadFields(
+                context,
+                type,
+                members,
+                initializerScope,
+                inProgress,
+                extraFields: []
+            );
             var typeCreationExpr = GenerateTypeCreation(
                 context,
                 typeFqn,
                 type,
                 members,
-                requiredMask
+                FormatMask(requiredMask)
             );
             string foreignTypeConversionOpt = foreignType is not null
                 ? $"({foreignType.ToDisplayString()})"
                 : "";
-
-            const string typeInfoLocalName = "_l_serdeInfo";
-            const string indexLocalName = "_l_index_";
-            const string IndexErrorName = "_l_errorName";
-
-            var errorNameOrDiscard = SymbolUtilities.GetTypeOptions(type).DenyUnknownMembers
-                ? $"{IndexErrorName}"
-                : "_";
 
             var interfaceString = (foreignType ?? type).ToDisplayString(SymbolUtilities.FqnFormat);
             var methodText = new SourceBuilder(
@@ -186,169 +445,210 @@ namespace Serde
 {{interfaceString}} Serde.IDeserialize<{{interfaceString}}>.Deserialize(IDeserializer deserializer)
 {
     {{locals}}
-    {{assignedVarType}} {{AssignedVarName}} = 0;
-
-    var {{typeInfoLocalName}} = global::Serde.SerdeInfoProvider.GetInfo(this);
-    var typeDeserialize = deserializer.ReadType({{typeInfoLocalName}});
-    while (true)
-    {
-        var ({{indexLocalName}}, {{errorNameOrDiscard}}) = typeDeserialize.TryReadIndexWithName({{typeInfoLocalName}});
-        if ({{indexLocalName}} == Serde.ITypeDeserializer.EndOfType)
-        {
-            break;
-        }
-
-        switch ({{indexLocalName}})
-        {
-            {{cases}}
-        }
-    }
-    typeDeserialize.End({{typeInfoLocalName}});
+    {{readLoop}}
     {{typeCreationExpr}}
     return {{foreignTypeConversionOpt}}newType;
 }
 """
             );
             return methodText;
+        }
 
-            (string Cases, string Locals, string AssignedMask) InitCasesAndLocals()
+        private const string TypeInfoLocalName = "_l_serdeInfo";
+        private const string IndexLocalName = "_l_index_";
+        private const string IndexErrorName = "_l_errorName";
+
+        /// <summary>
+        /// Generates the locals that hold each member while deserializing, and the loop that reads
+        /// the fields of the type into them, tracking which were assigned in <see
+        /// cref="AssignedVarName"/>. Each of <paramref name="extraFields"/> is a field index and
+        /// the statement that reads it, for fields that aren't members.
+        /// </summary>
+        private static (string Locals, string ReadLoop, long RequiredMask) GenReadFields(
+            GeneratorExecutionContext context,
+            ITypeSymbol type,
+            List<DataMemberSymbol> members,
+            ITypeSymbol? initializerScope,
+            ImmutableList<(ITypeSymbol Receiver, ITypeSymbol Containing)> inProgress,
+            List<(int Index, string ReadStatement, bool AlwaysRejectDuplicate)> extraFields
+        )
+        {
+            var options = SymbolUtilities.GetTypeOptions(type);
+            var assignedVarType = (members.Count + extraFields.Count) switch
             {
-                var casesBuilder = new SourceBuilder();
-                var localsBuilder = new StringBuilder();
-                long assignedMaskValue = 0;
-                var skippedIndices = new List<int>();
-                for (int fieldIndex = 0; fieldIndex < members.Count; fieldIndex++)
+                <= 8 => "byte",
+                <= 16 => "ushort",
+                <= 32 => "uint",
+                <= 64 => "ulong",
+                _ => throw new InvalidOperationException("Too many members in type"),
+            };
+            var classScopeProxyMap = ProxyMap.FromSymbol(type);
+            var casesBuilder = new SourceBuilder();
+            var localsBuilder = new StringBuilder();
+            long assignedMaskValue = 0;
+            var skippedIndices = new List<int>();
+            for (int fieldIndex = 0; fieldIndex < members.Count; fieldIndex++)
+            {
+                if (members[fieldIndex].SkipDeserialize)
                 {
-                    if (members[fieldIndex].SkipDeserialize)
-                    {
-                        skippedIndices.Add(fieldIndex);
-                        continue;
-                    }
-
-                    var m = members[fieldIndex];
-                    var memberType = m
-                        .Type.WithNullableAnnotation(m.NullableAnnotation)
-                        .ToDisplayString();
-                    string readMethodName = "ReadValue";
-                    string readValueCall;
-
-                    var proxyContext = ProxyContext.Create(
-                        classScopeProxyMap,
-                        ProxyMap.FromSymbol(m.Symbol)
-                    );
-
-                    if (
-                        Proxies.TryGetExplicitWrapper(
-                            m,
-                            context,
-                            SerdeUsage.Deserialize,
-                            inProgress,
-                            proxyContext
-                        ) is
-                        { } explicitWrap
-                    )
-                    {
-                        readValueCall = $"{readMethodName}<{memberType}, {explicitWrap}>";
-                    }
-                    else if (ImplementsSerde(m.Type, m.Type, context, SerdeUsage.Deserialize))
-                    {
-                        readValueCall = $"{readMethodName}<{memberType}, {memberType}>";
-                    }
-                    else if (Proxies.TryGetPrimitiveName(m.Type) is { } primitiveName)
-                    {
-                        readValueCall = $"Read{primitiveName}";
-                    }
-                    else if (
-                        Proxies.TryGetImplicitWrapper(
-                            m.Type,
-                            context,
-                            SerdeUsage.Deserialize,
-                            inProgress,
-                            proxyContext
-                        ) is
-                        { Proxy: { } wrap }
-                    )
-                    {
-                        readValueCall = $"{readMethodName}<{memberType}, {wrap}>";
-                    }
-                    else
-                    {
-                        // No built-in handling and doesn't implement IDeserialize, error
-                        context.ReportDiagnostic(
-                            CreateDiagnostic(
-                                DiagId.ERR_DoesntImplementInterface,
-                                m.Locations[0],
-                                m.Symbol,
-                                memberType,
-                                "Serde.IDeserializeProvider<T>"
-                            )
-                        );
-                        readValueCall = $"ReadValue<{memberType}, {memberType}>";
-                    }
-                    var localName = GetLocalName(m);
-                    var (initializer, isRequired) = m.GetDeserializeInitializer(
-                        context.Compilation,
-                        initializerScope
-                    );
-                    localsBuilder.AppendLine($"{memberType} {localName} = {initializer};");
-
-                    var typeOptions = SymbolUtilities.GetTypeOptions(type);
-                    var duplicateKeyCheck = !typeOptions.AllowDuplicateKeys
-                        ? $"Serde.DeserializeException.ThrowIfDuplicate({AssignedVarName}, {fieldIndex}, {typeInfoLocalName});"
-                        : "";
-
-                    casesBuilder.AppendLine(
-                        $"""
-                        case {fieldIndex}:
-                            {duplicateKeyCheck}
-                            {localName} = typeDeserialize.{readValueCall}({typeInfoLocalName}, {indexLocalName});
-                            {AssignedVarName} |= (({assignedVarType})1) << {fieldIndex};
-                            break;
-                        """
-                    );
-
-                    if (isRequired)
-                    {
-                        assignedMaskValue |= 1L << fieldIndex;
-                    }
+                    skippedIndices.Add(fieldIndex);
+                    continue;
                 }
-                var unknownMemberBehavior = SymbolUtilities.GetTypeOptions(type).DenyUnknownMembers
-                    ? $"""
-                        throw Serde.DeserializeException.UnknownMember(_l_errorName!, {typeInfoLocalName});
-                        """
-                    : $"""
-                        typeDeserialize.SkipValue(_l_serdeInfo, {indexLocalName});
+
+                var m = members[fieldIndex];
+                var memberType = m
+                    .Type.WithNullableAnnotation(m.NullableAnnotation)
+                    .ToDisplayString();
+                string readMethodName = "ReadValue";
+                string readValueCall;
+
+                var proxyContext = ProxyContext.Create(
+                    classScopeProxyMap,
+                    ProxyMap.FromSymbol(m.Symbol)
+                );
+
+                if (
+                    Proxies.TryGetExplicitWrapper(
+                        m,
+                        context,
+                        SerdeUsage.Deserialize,
+                        inProgress,
+                        proxyContext
+                    ) is
+                    { } explicitWrap
+                )
+                {
+                    readValueCall = $"{readMethodName}<{memberType}, {explicitWrap}>";
+                }
+                else if (ImplementsSerde(m.Type, m.Type, context, SerdeUsage.Deserialize))
+                {
+                    readValueCall = $"{readMethodName}<{memberType}, {memberType}>";
+                }
+                else if (Proxies.TryGetPrimitiveName(m.Type) is { } primitiveName)
+                {
+                    readValueCall = $"Read{primitiveName}";
+                }
+                else if (
+                    Proxies.TryGetImplicitWrapper(
+                        m.Type,
+                        context,
+                        SerdeUsage.Deserialize,
+                        inProgress,
+                        proxyContext
+                    ) is
+                    { Proxy: { } wrap }
+                )
+                {
+                    readValueCall = $"{readMethodName}<{memberType}, {wrap}>";
+                }
+                else
+                {
+                    // No built-in handling and doesn't implement IDeserialize, error
+                    context.ReportDiagnostic(
+                        CreateDiagnostic(
+                            DiagId.ERR_DoesntImplementInterface,
+                            m.Locations[0],
+                            m.Symbol,
+                            memberType,
+                            "Serde.IDeserializeProvider<T>"
+                        )
+                    );
+                    readValueCall = $"ReadValue<{memberType}, {memberType}>";
+                }
+                var localName = GetLocalName(m);
+                var (initializer, isRequired) = m.GetDeserializeInitializer(
+                    context.Compilation,
+                    initializerScope
+                );
+                localsBuilder.AppendLine($"{memberType} {localName} = {initializer};");
+                AppendFieldCase(
+                    fieldIndex,
+                    $"{localName} = typeDeserialize.{readValueCall}({TypeInfoLocalName}, {IndexLocalName});",
+                    alwaysRejectDuplicate: false
+                );
+
+                if (isRequired)
+                {
+                    assignedMaskValue |= 1L << fieldIndex;
+                }
+            }
+            foreach (var (index, readStatement, alwaysRejectDuplicate) in extraFields)
+            {
+                AppendFieldCase(index, readStatement, alwaysRejectDuplicate);
+            }
+            // Skipped members fall through to the unknown member case, so they must come directly
+            // before it.
+            foreach (var i in skippedIndices)
+            {
+                casesBuilder.AppendLine($"case {i}:");
+            }
+            var unknownMemberBehavior = options.DenyUnknownMembers
+                ? $"""
+                    throw Serde.DeserializeException.UnknownMember(_l_errorName!, {TypeInfoLocalName});
+                    """
+                : $"""
+                    typeDeserialize.SkipValue(_l_serdeInfo, {IndexLocalName});
+                    break;
+                    """;
+            casesBuilder.AppendLine(
+                $"""
+                case Serde.ITypeDeserializer.IndexNotFound:
+                    {unknownMemberBehavior}
+                """
+            );
+            casesBuilder.Append(
+                $"""
+                default:
+                    throw new InvalidOperationException("Unexpected index: " + {IndexLocalName});
+                """
+            );
+
+            var errorNameOrDiscard = options.DenyUnknownMembers ? IndexErrorName : "_";
+            var readLoop = new SourceBuilder(
+                $$"""
+                {{assignedVarType}} {{AssignedVarName}} = 0;
+
+                var {{TypeInfoLocalName}} = global::Serde.SerdeInfoProvider.GetInfo(this);
+                var typeDeserialize = deserializer.ReadType({{TypeInfoLocalName}});
+                while (true)
+                {
+                    var ({{IndexLocalName}}, {{errorNameOrDiscard}}) = typeDeserialize.TryReadIndexWithName({{TypeInfoLocalName}});
+                    if ({{IndexLocalName}} == Serde.ITypeDeserializer.EndOfType)
+                    {
                         break;
-                        """;
-                foreach (var i in skippedIndices)
-                {
-                    casesBuilder.AppendLine(
-                        $"""
-                        case {i}:
-                        """
-                    );
+                    }
+
+                    switch ({{IndexLocalName}})
+                    {
+                        {{casesBuilder}}
+                    }
                 }
+                typeDeserialize.End({{TypeInfoLocalName}});
+                """
+            );
+            return (localsBuilder.ToString(), readLoop.ToString(), assignedMaskValue);
+
+            void AppendFieldCase(int index, string readStatement, bool alwaysRejectDuplicate)
+            {
+                var duplicateKeyCheck =
+                    options.AllowDuplicateKeys && !alwaysRejectDuplicate
+                        ? ""
+                        : $"Serde.DeserializeException.ThrowIfDuplicate({AssignedVarName}, {index}, {TypeInfoLocalName});";
                 casesBuilder.AppendLine(
                     $"""
-                    case Serde.ITypeDeserializer.IndexNotFound:
-                        {unknownMemberBehavior}
+                    case {index}:
+                        {duplicateKeyCheck}
+                        {readStatement}
+                        {AssignedVarName} |= (({assignedVarType})1) << {index};
+                        break;
                     """
-                );
-                casesBuilder.Append(
-                    $"""
-                    default:
-                        throw new InvalidOperationException("Unexpected index: " + {indexLocalName});
-                    """
-                );
-                return (
-                    casesBuilder.ToString(),
-                    localsBuilder.ToString(),
-                    "0b" + Convert.ToString(assignedMaskValue, 2)
                 );
             }
         }
 
         private const string AssignedVarName = "_r_assignedValid";
+
+        private static string FormatMask(long mask) => "0b" + Convert.ToString(mask, 2);
 
         /// <summary>
         /// If the type has a parameterless constructor then we will use that and just set
@@ -361,7 +661,8 @@ namespace Serde
             string typeName,
             ITypeSymbol type,
             List<DataMemberSymbol> members,
-            string assignedMask
+            string? assignedMask,
+            Func<DataMemberSymbol, string>? getLocalName = null
         )
         {
             IMethodSymbol? primaryCtor = null;
@@ -417,17 +718,22 @@ namespace Serde
                     {
                         parameters.Append(", ");
                     }
-                    parameters.Append(GetLocalName(assignmentMembers[index]));
+                    parameters.Append((getLocalName ?? GetLocalName)(assignmentMembers[index]));
                     assignmentMembers.RemoveAt(index);
                 }
             }
 
+            var requiredCheck = assignedMask is null
+                ? ""
+                : $$"""
+                    if (({{AssignedVarName}} & {{assignedMask}}) != {{assignedMask}})
+                    {
+                        throw Serde.DeserializeException.UnassignedMember({{AssignedVarName}}, {{assignedMask}}, _l_serdeInfo);
+                    }
+                    """;
             var typeCreation = new SourceBuilder(
                 $$"""
-                if (({{AssignedVarName}} & {{assignedMask}}) != {{assignedMask}})
-                {
-                    throw Serde.DeserializeException.UnassignedMember({{AssignedVarName}}, {{assignedMask}}, _l_serdeInfo);
-                }
+                {{requiredCheck}}
                 var newType = new {{typeName}}({{parameters}}) {
 
                 """
@@ -439,7 +745,7 @@ namespace Serde
                 {
                     continue;
                 }
-                typeCreation.AppendLine($"{m.Name} = {GetLocalName(m)},");
+                typeCreation.AppendLine($"{m.Name} = {(getLocalName ?? GetLocalName)(m)},");
             }
             typeCreation.Dedent();
             typeCreation.AppendLine("};");
