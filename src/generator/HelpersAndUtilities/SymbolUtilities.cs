@@ -200,6 +200,22 @@ namespace Serde
                 .ToList();
         }
 
+        /// <summary>
+        /// A union is an abstract record with only private (or copy) constructors and at least one
+        /// nested case that derives from it.
+        /// </summary>
+        internal static bool IsUnion(ITypeSymbol type) =>
+            type is INamedTypeSymbol { IsAbstract: true, IsRecord: true } named
+            && named.InstanceConstructors.All(IsPrivateOrCopyCtor)
+            && GetDUTypeMembers(named).Length > 0;
+
+        private static bool IsPrivateOrCopyCtor(IMethodSymbol ctor) =>
+            ctor.DeclaredAccessibility == Accessibility.Private
+            || (
+                ctor.Parameters is [{ Type: { } paramType }]
+                && paramType.Equals(ctor.ContainingType, SymbolEqualityComparer.Default)
+            );
+
         internal static ImmutableArray<INamedTypeSymbol> GetDUTypeMembers(
             INamedTypeSymbol receiverType
         )
