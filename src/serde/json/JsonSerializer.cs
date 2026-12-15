@@ -80,16 +80,21 @@ namespace Serde.Json
         /// </summary>
         public static T Deserialize<T>(ReadOnlyMemory<byte> utf8Bytes, IDeserialize<T> d)
         {
+            CheckUtf8(utf8Bytes.Span, nameof(utf8Bytes));
+            return Deserialize_Unsafe(utf8Bytes, d);
+        }
+
+        private static void CheckUtf8(ReadOnlySpan<byte> utf8Bytes, string paramName)
+        {
             try
             {
                 // Checks for invalid UTF-8 as a side effect.
-                _ = Encoding.UTF8.GetCharCount(utf8Bytes.Span);
+                _ = Encoding.UTF8.GetCharCount(utf8Bytes);
             }
             catch
             {
-                throw new ArgumentException("Array is not valid UTF-8", nameof(utf8Bytes));
+                throw new ArgumentException("Array is not valid UTF-8", paramName);
             }
-            return Deserialize_Unsafe(utf8Bytes, d);
         }
 
         /// <summary>

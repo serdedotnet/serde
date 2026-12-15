@@ -7,7 +7,7 @@ using System.Threading;
 
 namespace Serde;
 
-public sealed class ByteArrayProxy : ISerdePrimitive<ByteArrayProxy, byte[]>
+public sealed partial class ByteArrayProxy : ISerdePrimitive<ByteArrayProxy, byte[]>
 {
     private sealed class ArrayWriter : IBufferWriter<byte>
     {

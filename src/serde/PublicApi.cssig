@@ -54,6 +54,12 @@ namespace Serde
             public static Serde.ISerialize<T[]> Serialize { get; }
         }
     }
+    public static class AsyncDeserializeProvider
+    {
+        public static Serde.IAsyncDeserialize<T> AsAsync<T>(Serde.IDeserialize<T> deserialize);
+        public static Serde.IAsyncDeserialize<T> GetAsyncDeserialize<T, TProvider>() where TProvider : Serde.IDeserializeProvider<T>;
+        public static Serde.IAsyncDeserialize<T> GetAsyncDeserialize<T>() where T : Serde.IDeserializeProvider<T>;
+    }
     public static class BoolExtensions
     {
         extension(bool)
@@ -361,6 +367,86 @@ namespace Serde
     public interface IAdjacentUnionSerdeInfo : Serde.IUnionSerdeInfo
     {
         string TagName { get; }
+    }
+    public interface IAsyncDeserialize<T>
+    {
+        System.Threading.Tasks.ValueTask<T> DeserializeAsFieldAsync(Serde.IAsyncTypeDeserializer typeDeserializer, Serde.ISerdeInfo serdeInfo, int index);
+        System.Threading.Tasks.ValueTask<T> DeserializeAsync(Serde.IAsyncDeserializer deserializer);
+    }
+    public interface IAsyncDeserializer
+    {
+        System.Threading.Tasks.ValueTask ReadBytesAsync(System.Buffers.IBufferWriter<byte> writer);
+        System.Threading.Tasks.ValueTask<Serde.IAsyncTypeDeserializer> ReadTypeAsync(Serde.ISerdeInfo typeInfo);
+        System.Threading.Tasks.ValueTask<System.DateOnly> ReadDateOnlyAsync();
+        System.Threading.Tasks.ValueTask<System.DateTime> ReadDateTimeAsync();
+        System.Threading.Tasks.ValueTask<System.DateTimeOffset> ReadDateTimeOffsetAsync();
+        System.Threading.Tasks.ValueTask<System.Half> ReadF16Async();
+        System.Threading.Tasks.ValueTask<System.Int128> ReadI128Async();
+        System.Threading.Tasks.ValueTask<System.TimeOnly> ReadTimeOnlyAsync();
+        System.Threading.Tasks.ValueTask<System.UInt128> ReadU128Async();
+        System.Threading.Tasks.ValueTask<T?> ReadNullableRefAsync<T>(Serde.IAsyncDeserialize<T> deserialize) where T : class;
+        System.Threading.Tasks.ValueTask<bool> ReadBoolAsync();
+        System.Threading.Tasks.ValueTask<bool> TryReadNullAsync();
+        System.Threading.Tasks.ValueTask<byte> ReadU8Async();
+        System.Threading.Tasks.ValueTask<char> ReadCharAsync();
+        System.Threading.Tasks.ValueTask<decimal> ReadDecimalAsync();
+        System.Threading.Tasks.ValueTask<double> ReadF64Async();
+        System.Threading.Tasks.ValueTask<float> ReadF32Async();
+        System.Threading.Tasks.ValueTask<int> ReadEnumAsync(Serde.ISerdeInfo info);
+        System.Threading.Tasks.ValueTask<int> ReadI32Async();
+        System.Threading.Tasks.ValueTask<long> ReadI64Async();
+        System.Threading.Tasks.ValueTask<sbyte> ReadI8Async();
+        System.Threading.Tasks.ValueTask<short> ReadI16Async();
+        System.Threading.Tasks.ValueTask<string> ReadStringAsync();
+        System.Threading.Tasks.ValueTask<uint> ReadU32Async();
+        System.Threading.Tasks.ValueTask<ulong> ReadU64Async();
+        System.Threading.Tasks.ValueTask<ushort> ReadU16Async();
+    }
+    public static class IAsyncDeserializerExt
+    {
+        public static System.Threading.Tasks.ValueTask<T> ReadValueAsync<T, TProvider>(this Serde.IAsyncDeserializer deserializer) where TProvider : Serde.IDeserializeProvider<T>;
+        public static System.Threading.Tasks.ValueTask<T> ReadValueAsync<T>(this Serde.IAsyncDeserializer deserializer) where T : Serde.IDeserializeProvider<T>;
+    }
+    public interface IAsyncTypeDeserializer
+    {
+        System.Threading.Tasks.ValueTask EndAsync(Serde.ISerdeInfo info);
+        System.Threading.Tasks.ValueTask ReadBytesAsync(Serde.ISerdeInfo info, int index, System.Buffers.IBufferWriter<byte> writer);
+        System.Threading.Tasks.ValueTask ReadFieldEndAsync(Serde.ISerdeInfo info, int index, Serde.IAsyncDeserializer deserializer);
+        System.Threading.Tasks.ValueTask SkipValueAsync(Serde.ISerdeInfo info, int index);
+        System.Threading.Tasks.ValueTask<(int, string? errorName)> TryReadIndexWithNameAsync(Serde.ISerdeInfo info);
+        System.Threading.Tasks.ValueTask<Serde.IAsyncDeserializer> ReadFieldStartAsync(Serde.ISerdeInfo info, int index);
+        System.Threading.Tasks.ValueTask<System.DateOnly> ReadDateOnlyAsync(Serde.ISerdeInfo info, int index);
+        System.Threading.Tasks.ValueTask<System.DateTime> ReadDateTimeAsync(Serde.ISerdeInfo info, int index);
+        System.Threading.Tasks.ValueTask<System.DateTimeOffset> ReadDateTimeOffsetAsync(Serde.ISerdeInfo info, int index);
+        System.Threading.Tasks.ValueTask<System.Half> ReadF16Async(Serde.ISerdeInfo info, int index);
+        System.Threading.Tasks.ValueTask<System.Int128> ReadI128Async(Serde.ISerdeInfo info, int index);
+        System.Threading.Tasks.ValueTask<System.TimeOnly> ReadTimeOnlyAsync(Serde.ISerdeInfo info, int index);
+        System.Threading.Tasks.ValueTask<System.UInt128> ReadU128Async(Serde.ISerdeInfo info, int index);
+        System.Threading.Tasks.ValueTask<T> ReadValueAsync<T, TProvider>(Serde.ISerdeInfo info, int index) where T : class? where TProvider : Serde.IDeserializeProvider<T>;
+        System.Threading.Tasks.ValueTask<T> ReadValueAsync<T>(Serde.ISerdeInfo info, int index, Serde.IAsyncDeserialize<T> deserialize) where T : class?;
+        System.Threading.Tasks.ValueTask<bool> ReadBoolAsync(Serde.ISerdeInfo info, int index);
+        System.Threading.Tasks.ValueTask<byte> ReadU8Async(Serde.ISerdeInfo info, int index);
+        System.Threading.Tasks.ValueTask<char> ReadCharAsync(Serde.ISerdeInfo info, int index);
+        System.Threading.Tasks.ValueTask<decimal> ReadDecimalAsync(Serde.ISerdeInfo info, int index);
+        System.Threading.Tasks.ValueTask<double> ReadF64Async(Serde.ISerdeInfo info, int index);
+        System.Threading.Tasks.ValueTask<float> ReadF32Async(Serde.ISerdeInfo info, int index);
+        System.Threading.Tasks.ValueTask<int> ReadEnumAsync(Serde.ISerdeInfo typeInfo, int index, Serde.ISerdeInfo fieldInfo);
+        System.Threading.Tasks.ValueTask<int> ReadI32Async(Serde.ISerdeInfo info, int index);
+        System.Threading.Tasks.ValueTask<int> TryReadIndexAsync(Serde.ISerdeInfo info);
+        System.Threading.Tasks.ValueTask<long> ReadI64Async(Serde.ISerdeInfo info, int index);
+        System.Threading.Tasks.ValueTask<sbyte> ReadI8Async(Serde.ISerdeInfo info, int index);
+        System.Threading.Tasks.ValueTask<short> ReadI16Async(Serde.ISerdeInfo info, int index);
+        System.Threading.Tasks.ValueTask<string> ReadStringAsync(Serde.ISerdeInfo info, int index);
+        System.Threading.Tasks.ValueTask<uint> ReadU32Async(Serde.ISerdeInfo info, int index);
+        System.Threading.Tasks.ValueTask<ulong> ReadU64Async(Serde.ISerdeInfo info, int index);
+        System.Threading.Tasks.ValueTask<ushort> ReadU16Async(Serde.ISerdeInfo info, int index);
+        int? SizeOpt { get; }
+    }
+    public static class IAsyncTypeDeserializerExt
+    {
+        public static System.Threading.Tasks.ValueTask<System.Guid> ReadGuidAsync(this Serde.IAsyncTypeDeserializer @this, Serde.ISerdeInfo info, int index);
+        public static System.Threading.Tasks.ValueTask<T> ReadValueAsync<T, TProvider>(this Serde.IAsyncTypeDeserializer @this, Serde.ISerdeInfo info, int index) where TProvider : Serde.IDeserializeProvider<T>;
+        public static System.Threading.Tasks.ValueTask<T> ReadValueAsync<T>(this Serde.IAsyncTypeDeserializer @this, Serde.ISerdeInfo info, int index, Serde.IAsyncDeserialize<T> deserialize);
     }
     public interface IDeserialize<T>
     {
@@ -1023,6 +1109,9 @@ namespace Serde.Json
         public static System.ReadOnlyMemory<byte> ToBytes<T, TProvider>(T s) where TProvider : Serde.ISerializeProvider<T>;
         public static System.ReadOnlyMemory<byte> ToBytes<T>(T provider, Serde.ISerialize<T> ser);
         public static System.ReadOnlyMemory<byte> ToBytes<T>(T s) where T : Serde.ISerializeProvider<T>;
+        public static System.Threading.Tasks.ValueTask<T> DeserializeAsync<T, TProvider>(System.IO.Stream utf8Json, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) where TProvider : Serde.IDeserializeProvider<T>;
+        public static System.Threading.Tasks.ValueTask<T> DeserializeAsync<T>(System.IO.Stream utf8Json, Serde.IAsyncDeserialize<T> deserialize, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken));
+        public static System.Threading.Tasks.ValueTask<T> DeserializeAsync<T>(System.IO.Stream utf8Json, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) where T : Serde.IDeserializeProvider<T>;
         public static T Deserialize<T, TProvider>(string source) where TProvider : Serde.IDeserializeProvider<T>;
         public static T Deserialize<T>(System.ReadOnlyMemory<byte> utf8Bytes, Serde.IDeserialize<T> d);
         public static T Deserialize<T>(string source) where T : Serde.IDeserializeProvider<T>;

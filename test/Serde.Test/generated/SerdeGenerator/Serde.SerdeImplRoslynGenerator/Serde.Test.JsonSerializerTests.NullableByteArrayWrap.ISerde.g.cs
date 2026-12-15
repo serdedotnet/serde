@@ -10,7 +10,7 @@ partial class JsonSerializerTests
 {
     partial record NullableByteArrayWrap
     {
-        sealed partial class _SerdeObj : global::Serde.ISerde<Serde.Test.JsonSerializerTests.NullableByteArrayWrap>
+        sealed partial class _SerdeObj : global::Serde.ISerde<Serde.Test.JsonSerializerTests.NullableByteArrayWrap>, global::Serde.IAsyncDeserialize<Serde.Test.JsonSerializerTests.NullableByteArrayWrap>
         {
             global::Serde.ISerdeInfo global::Serde.ISerdeInfoProvider.SerdeInfo => Serde.Test.JsonSerializerTests.NullableByteArrayWrap.s_serdeInfo;
 
@@ -64,6 +64,49 @@ partial class JsonSerializerTests
 
                 return newType;
             }
+            [global::System.Runtime.CompilerServices.RuntimeAsyncMethodGeneration(true)]
+            async global::System.Threading.Tasks.ValueTask<Serde.Test.JsonSerializerTests.NullableByteArrayWrap> global::Serde.IAsyncDeserialize<Serde.Test.JsonSerializerTests.NullableByteArrayWrap>.DeserializeAsync(global::Serde.IAsyncDeserializer deserializer)
+            {
+                byte[]? _l_bytes = default!;
+
+                byte _r_assignedValid = 0;
+
+                var _l_serdeInfo = global::Serde.SerdeInfoProvider.GetInfo(this);
+                var typeDeserialize = await deserializer.ReadTypeAsync(_l_serdeInfo).ConfigureAwait(false);
+                while (true)
+                {
+                    var _l_index_ = await typeDeserialize.TryReadIndexAsync(_l_serdeInfo).ConfigureAwait(false);
+                    if (_l_index_ == Serde.ITypeDeserializer.EndOfType)
+                    {
+                        break;
+                    }
+
+                    switch (_l_index_)
+                    {
+                        case 0:
+                            Serde.DeserializeException.ThrowIfDuplicate(_r_assignedValid, 0, _l_serdeInfo);
+                            _l_bytes = await typeDeserialize.ReadValueAsync<byte[]?, Serde.NullableRefProxy.De<byte[], global::Serde.ByteArrayProxy>>(_l_serdeInfo, _l_index_).ConfigureAwait(false);
+                            _r_assignedValid |= ((byte)1) << 0;
+                            break;
+                        case Serde.ITypeDeserializer.IndexNotFound:
+                            await typeDeserialize.SkipValueAsync(_l_serdeInfo, _l_index_).ConfigureAwait(false);
+                            break;
+                        default:
+                            throw new InvalidOperationException("Unexpected index: " + _l_index_);
+                    }
+                }
+                await typeDeserialize.EndAsync(_l_serdeInfo).ConfigureAwait(false);
+                if ((_r_assignedValid & 0b0) != 0b0)
+                {
+                    throw Serde.DeserializeException.UnassignedMember(_r_assignedValid, 0b0, _l_serdeInfo);
+                }
+                var newType = new Serde.Test.JsonSerializerTests.NullableByteArrayWrap() {
+                    Bytes = _l_bytes,
+                };
+
+                return newType;
+            }
+
         }
     }
 }

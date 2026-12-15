@@ -54,7 +54,7 @@ public abstract class SerListBase<TSelf, T, TList, TProvider> : ISerialize<TList
     protected abstract ReadOnlySpan<T> GetSpan(TList value);
 }
 
-public abstract class DeListBase<TSelf, T, TList, TFixBuilder, TVarBuilder, TProvider>
+public abstract partial class DeListBase<TSelf, T, TList, TFixBuilder, TVarBuilder, TProvider>
     : IDeserialize<TList>
     where TSelf : IDeserialize<TList>, new()
     where TFixBuilder : class

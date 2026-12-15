@@ -10,7 +10,7 @@ partial class RoundtripTests
 {
     partial record Point
     {
-        sealed partial class _SerdeObj : global::Serde.ISerde<Serde.Test.RoundtripTests.Point>
+        sealed partial class _SerdeObj : global::Serde.ISerde<Serde.Test.RoundtripTests.Point>, global::Serde.IAsyncDeserialize<Serde.Test.RoundtripTests.Point>
         {
             global::Serde.ISerdeInfo global::Serde.ISerdeInfoProvider.SerdeInfo => Serde.Test.RoundtripTests.Point.s_serdeInfo;
 
@@ -70,6 +70,56 @@ partial class RoundtripTests
 
                 return newType;
             }
+            [global::System.Runtime.CompilerServices.RuntimeAsyncMethodGeneration(true)]
+            async global::System.Threading.Tasks.ValueTask<Serde.Test.RoundtripTests.Point> global::Serde.IAsyncDeserialize<Serde.Test.RoundtripTests.Point>.DeserializeAsync(global::Serde.IAsyncDeserializer deserializer)
+            {
+                int _l_x = default!;
+                int _l_y = default!;
+
+                byte _r_assignedValid = 0;
+
+                var _l_serdeInfo = global::Serde.SerdeInfoProvider.GetInfo(this);
+                var typeDeserialize = await deserializer.ReadTypeAsync(_l_serdeInfo).ConfigureAwait(false);
+                while (true)
+                {
+                    var _l_index_ = await typeDeserialize.TryReadIndexAsync(_l_serdeInfo).ConfigureAwait(false);
+                    if (_l_index_ == Serde.ITypeDeserializer.EndOfType)
+                    {
+                        break;
+                    }
+
+                    switch (_l_index_)
+                    {
+                        case 0:
+                            Serde.DeserializeException.ThrowIfDuplicate(_r_assignedValid, 0, _l_serdeInfo);
+                            _l_x = await typeDeserialize.ReadI32Async(_l_serdeInfo, _l_index_).ConfigureAwait(false);
+                            _r_assignedValid |= ((byte)1) << 0;
+                            break;
+                        case 1:
+                            Serde.DeserializeException.ThrowIfDuplicate(_r_assignedValid, 1, _l_serdeInfo);
+                            _l_y = await typeDeserialize.ReadI32Async(_l_serdeInfo, _l_index_).ConfigureAwait(false);
+                            _r_assignedValid |= ((byte)1) << 1;
+                            break;
+                        case Serde.ITypeDeserializer.IndexNotFound:
+                            await typeDeserialize.SkipValueAsync(_l_serdeInfo, _l_index_).ConfigureAwait(false);
+                            break;
+                        default:
+                            throw new InvalidOperationException("Unexpected index: " + _l_index_);
+                    }
+                }
+                await typeDeserialize.EndAsync(_l_serdeInfo).ConfigureAwait(false);
+                if ((_r_assignedValid & 0b11) != 0b11)
+                {
+                    throw Serde.DeserializeException.UnassignedMember(_r_assignedValid, 0b11, _l_serdeInfo);
+                }
+                var newType = new Serde.Test.RoundtripTests.Point() {
+                    X = _l_x,
+                    Y = _l_y,
+                };
+
+                return newType;
+            }
+
         }
     }
 }

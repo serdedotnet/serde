@@ -15,12 +15,44 @@ namespace Serde
 {
     internal partial class DeserializeImplGen
     {
+        /// <summary>
+        /// Attributes placed on every generated async method. Async methods are only generated
+        /// for net11.0 and later, where they're compiled as runtime-async.
+        /// </summary>
+        internal const string AsyncMethodAttributes = """
+            [global::System.Runtime.CompilerServices.RuntimeAsyncMethodGeneration(true)]
+            """;
+
+        /// <summary>
+        /// Whether the referenced Serde has the async deserialization API (net11.0 and later).
+        /// </summary>
+        internal static bool SupportsAsyncDeserialize(Compilation compilation) =>
+            compilation.GetTypeByMetadataName("Serde.IAsyncDeserialize`1") is not null;
+
+        /// <summary>
+        /// Converts a generated ITypeDeserializer read call, like <c>ReadI32</c> or
+        /// <c>ReadValue&lt;T, TProvider&gt;</c>, to its IAsyncTypeDeserializer equivalent.
+        /// </summary>
+        private static string ToAsyncReadCall(string readCall)
+        {
+            var genericStart = readCall.IndexOf('<');
+            return genericStart < 0
+                ? readCall + "Async"
+                : readCall.Substring(0, genericStart) + "Async" + readCall.Substring(genericStart);
+        }
+
+        /// <summary>
+        /// Generates the IDeserialize implementation and, when <paramref name="emitAsync"/> is
+        /// set, the IAsyncDeserialize implementation. Both are generated from a single analysis
+        /// of the type so that diagnostics are only reported once.
+        /// </summary>
         internal static SourceBuilder GenDeserialize(
             GeneratorExecutionContext context,
             ITypeSymbol receiverType,
             INamedTypeSymbol? foreignType,
             ITypeSymbol? initializerScope,
-            ImmutableList<(ITypeSymbol Receiver, ITypeSymbol Containing)> inProgress
+            ImmutableList<(ITypeSymbol Receiver, ITypeSymbol Containing)> inProgress,
+            bool emitAsync
         )
         {
             var typeFqn = receiverType.ToDisplayString();
@@ -34,22 +66,24 @@ namespace Serde
                         context,
                         unionType,
                         initializerScope,
-                        inProgress
+                        inProgress,
+                        emitAsync
                     )
-                    : GenUnionDeserializeMethod(unionType);
+                    : GenUnionDeserializeMethod(unionType, emitAsync);
             }
 
             // Generate members for IDeserialize.Deserialize implementation
             var members =
                 receiverType.TypeKind == TypeKind.Enum
-                    ? GenerateEnumDeserializeMethod(context, receiverType, typeSyntax)
+                    ? GenerateEnumDeserializeMethod(context, receiverType, typeSyntax, emitAsync)
                     : GenerateCustomDeserializeMethod(
                         context,
                         receiverType,
                         typeSyntax,
                         foreignType,
                         initializerScope,
-                        inProgress
+                        inProgress,
+                        emitAsync
                     );
             return members;
         }
@@ -76,18 +110,25 @@ namespace Serde
         /// }
         /// </code>
         /// </summary>
-        private static SourceBuilder GenUnionDeserializeMethod(INamedTypeSymbol type)
+        private static SourceBuilder GenUnionDeserializeMethod(
+            INamedTypeSymbol type,
+            bool emitAsync
+        )
         {
             Debug.Assert(type.IsAbstract);
 
             var members = SymbolUtilities.GetDUTypeMembers(type);
             var typeFqn = type.ToDisplayString();
             var membersBuilder = new StringBuilder();
+            var asyncMembersBuilder = new StringBuilder();
             for (int i = 0; i < members.Length; i++)
             {
                 var m = members[i];
-                membersBuilder.AppendLine(
-                    $"{i} => de.ReadValue<{m.ToDisplayString()}, {SerdeInfoGenerator.GetUnionProxyName(m)}>(_l_serdeInfo, {i}),"
+                var typeArgs =
+                    $"<{m.ToDisplayString()}, {SerdeInfoGenerator.GetUnionProxyName(m)}>";
+                membersBuilder.AppendLine($"{i} => de.ReadValue{typeArgs}(_l_serdeInfo, {i}),");
+                asyncMembersBuilder.AppendLine(
+                    $"{i} => await de.ReadValueAsync{typeArgs}(_l_serdeInfo, {i}).ConfigureAwait(false),"
                 );
             }
 
@@ -116,6 +157,36 @@ namespace Serde
 }
 """
             );
+            if (emitAsync)
+            {
+                src.AppendLine("");
+                src.AppendLine(
+                    $$"""
+{{AsyncMethodAttributes}}
+async global::System.Threading.Tasks.ValueTask<{{typeFqn}}> global::Serde.IAsyncDeserialize<{{typeFqn}}>.DeserializeAsync(global::Serde.IAsyncDeserializer deserializer)
+{
+    var _l_serdeInfo = global::Serde.SerdeInfoProvider.GetInfo(this);
+    var de = await deserializer.ReadTypeAsync(_l_serdeInfo).ConfigureAwait(false);
+    var (index, errorName) = await de.TryReadIndexWithNameAsync(_l_serdeInfo).ConfigureAwait(false);
+    if (index == ITypeDeserializer.IndexNotFound)
+    {
+        throw Serde.DeserializeException.UnknownMember(errorName!, _l_serdeInfo);
+    }
+    {{typeFqn}} _l_result = index switch {
+        {{asyncMembersBuilder}}
+        _ => throw new InvalidOperationException($"Unexpected index: {index}")
+    };
+    index = await de.TryReadIndexAsync(_l_serdeInfo).ConfigureAwait(false);
+    if (index != ITypeDeserializer.EndOfType)
+    {
+        throw Serde.DeserializeException.ExpectedEndOfType(index);
+    }
+    await de.EndAsync(_l_serdeInfo).ConfigureAwait(false);
+    return _l_result;
+}
+"""
+                );
+            }
             return src;
         }
 
@@ -129,7 +200,8 @@ namespace Serde
             GeneratorExecutionContext context,
             INamedTypeSymbol type,
             ITypeSymbol? initializerScope,
-            ImmutableList<(ITypeSymbol Receiver, ITypeSymbol Containing)> inProgress
+            ImmutableList<(ITypeSymbol Receiver, ITypeSymbol Containing)> inProgress,
+            bool emitAsync
         )
         {
             var typeFqn = type.ToDisplayString();
@@ -141,6 +213,7 @@ namespace Serde
             var caseTypes = SymbolUtilities.GetDUTypeMembers(type);
             var tagArms = new SourceBuilder();
             var readContentArms = new SourceBuilder();
+            var asyncReadContentArms = new SourceBuilder();
             var payloadLocals = new SourceBuilder();
             var payloadDeserializers = new SourceBuilder();
             var constructionArms = new SourceBuilder();
@@ -150,6 +223,7 @@ namespace Serde
                 var tString = t.ToDisplayString();
                 var payloadName = $"_m_AdjacentPayload{i}";
                 var payloadDeserializerName = $"_m_AdjacentPayloadDeserializer{i}";
+                var payloadAsyncDeserializerName = $"_m_AdjacentPayloadAsyncDeserializer{i}";
                 var payloadLocalName = $"_l_adjacentPayload{i}";
                 var payloadMembers = SymbolUtilities.GetDataMembers(t, SerdeUsage.Both, context);
                 var decodedMembers = payloadMembers.Where(m => !m.SkipDeserialize).ToList();
@@ -178,6 +252,13 @@ namespace Serde
                     $"""
                     case {i}:
                         {payloadLocalName} = typeDeserialize.ReadValue<{payloadName}>({TypeInfoLocalName}, {IndexLocalName}, {payloadDeserializerName}.Instance);
+                        break;
+                    """
+                );
+                asyncReadContentArms.AppendLine(
+                    $"""
+                    case {i}:
+                        {payloadLocalName} = await typeDeserialize.ReadValueAsync<{payloadName}>({TypeInfoLocalName}, {IndexLocalName}, {payloadAsyncDeserializerName}.Instance).ConfigureAwait(false);
                         break;
                     """
                 );
@@ -217,13 +298,19 @@ namespace Serde
                     """
                 );
 
-                var (payloadLocalsForRead, payloadReadLoop, payloadRequiredMask) = GenReadFields(
+                var (
+                    payloadLocalsForRead,
+                    payloadReadLoop,
+                    payloadAsyncReadLoop,
+                    payloadRequiredMask
+                ) = GenReadFields(
                     context,
                     t,
                     payloadMembers,
                     initializerScope,
                     inProgress.Add((t, type)),
-                    extraFields: []
+                    extraFields: [],
+                    emitAsync
                 );
                 payloadDeserializers.AppendLine(
                     $$"""
@@ -256,6 +343,39 @@ namespace Serde
                     }
                     """
                 );
+
+                if (emitAsync)
+                {
+                    // A separate class, so that the sync output is unchanged for net10.0 consumers.
+                    var payloadMask = FormatMask(payloadRequiredMask);
+                    var payloadReturn =
+                        payloadArguments.Count == 0
+                            ? $"new {payloadName}()"
+                            : $"new {payloadName}({string.Join(", ", payloadArguments)})";
+                    payloadDeserializers.AppendLine(
+                        $$"""
+
+                        private sealed class {{payloadAsyncDeserializerName}} : global::Serde.IAsyncDeserialize<{{payloadName}}>
+                        {
+                            internal static readonly {{payloadAsyncDeserializerName}} Instance = new();
+
+                            public ISerdeInfo SerdeInfo => s_adjacentUnion.CaseInfos[{{i}}];
+
+                            {{AsyncMethodAttributes}}
+                            public async global::System.Threading.Tasks.ValueTask<{{payloadName}}> DeserializeAsync(global::Serde.IAsyncDeserializer deserializer)
+                            {
+                                {{payloadLocalsForRead}}
+                                {{payloadAsyncReadLoop}}
+                                if (({{AssignedVarName}} & {{payloadMask}}) != {{payloadMask}})
+                                {
+                                    throw Serde.DeserializeException.UnassignedMember({{AssignedVarName}}, {{payloadMask}}, {{TypeInfoLocalName}});
+                                }
+                                return {{payloadReturn}};
+                            }
+                        }
+                        """
+                    );
+                }
 
                 if (hasMemberConflict)
                 {
@@ -327,13 +447,39 @@ namespace Serde
                 };
                 """
             );
-            var (locals, readLoop, memberMask) = GenReadFields(
+            var asyncReadTag = new SourceBuilder(
+                $$"""
+                _l_case = (await typeDeserialize.ReadStringAsync({{TypeInfoLocalName}}, {{IndexLocalName}}).ConfigureAwait(false)) switch
+                {
+                    {{tagArms}}
+                    var _l_tag => throw Serde.DeserializeException.UnknownMember(_l_tag, {{TypeInfoLocalName}}),
+                };
+                """
+            );
+            var asyncReadContent = new SourceBuilder(
+                $$"""
+                switch (_l_case)
+                {
+                    {{asyncReadContentArms}}
+                    default:
+                        throw new Serde.DeserializeException({{SymbolDisplay.FormatLiteral(
+                    tagBeforeContent,
+                    quote: true
+                )}});
+                };
+                """
+            );
+            var (locals, readLoop, asyncReadLoop, memberMask) = GenReadFields(
                 context,
                 type,
                 members,
                 initializerScope,
                 inProgress,
-                [(tagIndex, readTag.ToString(), true), (contentIndex, readContent.ToString(), true)]
+                [
+                    (tagIndex, readTag.ToString(), asyncReadTag.ToString(), true),
+                    (contentIndex, readContent.ToString(), asyncReadContent.ToString(), true),
+                ],
+                emitAsync
             );
             // The tag is always required. The content is required unless the case has no members,
             // which is checked once the case is known.
@@ -356,7 +502,7 @@ namespace Serde
                         }
                         """;
 
-            return new SourceBuilder(
+            var result = new SourceBuilder(
                 $$"""
 {{typeFqn}} IDeserialize<{{typeFqn}}>.Deserialize(IDeserializer deserializer)
 {
@@ -380,6 +526,34 @@ namespace Serde
 {{payloadDeserializers}}
 """
             );
+            if (emitAsync)
+            {
+                result.AppendLine("");
+                result.AppendLine(
+                    $$"""
+{{AsyncMethodAttributes}}
+async global::System.Threading.Tasks.ValueTask<{{typeFqn}}> global::Serde.IAsyncDeserialize<{{typeFqn}}>.DeserializeAsync(global::Serde.IAsyncDeserializer deserializer)
+{
+    {{locals}}
+    {{payloadLocals}}
+    int _l_case = -1;
+    {{asyncReadLoop}}
+    if (({{AssignedVarName}} & {{requiredMask}}) != {{requiredMask}})
+    {
+        throw Serde.DeserializeException.UnassignedMember({{AssignedVarName}}, {{requiredMask}}, {{TypeInfoLocalName}});
+    }
+    {{contentPresenceCheck}}
+    switch (_l_case)
+    {
+        {{constructionArms}}
+        default:
+            throw new InvalidOperationException($"Unexpected case: {_l_case}");
+    }
+}
+"""
+                );
+            }
+            return result;
         }
 
         /// <summary>
@@ -413,20 +587,22 @@ namespace Serde
             TypeSyntax typeSyntax,
             INamedTypeSymbol? foreignType,
             ITypeSymbol? initializerScope,
-            ImmutableList<(ITypeSymbol Receiver, ITypeSymbol Containing)> inProgress
+            ImmutableList<(ITypeSymbol Receiver, ITypeSymbol Containing)> inProgress,
+            bool emitAsync
         )
         {
             Debug.Assert(type.TypeKind != TypeKind.Enum);
 
             var members = SymbolUtilities.GetDataMembers(type, SerdeUsage.Both, context);
             var typeFqn = typeSyntax.ToString();
-            var (locals, readLoop, requiredMask) = GenReadFields(
+            var (locals, readLoop, asyncReadLoop, requiredMask) = GenReadFields(
                 context,
                 type,
                 members,
                 initializerScope,
                 inProgress,
-                extraFields: []
+                extraFields: [],
+                emitAsync
             );
             var typeCreationExpr = GenerateTypeCreation(
                 context,
@@ -451,6 +627,22 @@ namespace Serde
 }
 """
             );
+            if (emitAsync)
+            {
+                methodText.AppendLine("");
+                methodText.AppendLine(
+                    $$"""
+{{AsyncMethodAttributes}}
+async global::System.Threading.Tasks.ValueTask<{{interfaceString}}> global::Serde.IAsyncDeserialize<{{interfaceString}}>.DeserializeAsync(global::Serde.IAsyncDeserializer deserializer)
+{
+    {{locals}}
+    {{asyncReadLoop}}
+    {{typeCreationExpr}}
+    return {{foreignTypeConversionOpt}}newType;
+}
+"""
+                );
+            }
             return methodText;
         }
 
@@ -462,15 +654,28 @@ namespace Serde
         /// Generates the locals that hold each member while deserializing, and the loop that reads
         /// the fields of the type into them, tracking which were assigned in <see
         /// cref="AssignedVarName"/>. Each of <paramref name="extraFields"/> is a field index and
-        /// the statement that reads it, for fields that aren't members.
+        /// the statements that read it (sync and async), for fields that aren't members. When
+        /// <paramref name="emitAsync"/> is set, an async version of the loop is generated from the
+        /// same analysis, so diagnostics are only reported once.
         /// </summary>
-        private static (string Locals, string ReadLoop, long RequiredMask) GenReadFields(
+        private static (
+            string Locals,
+            string ReadLoop,
+            string? AsyncReadLoop,
+            long RequiredMask
+        ) GenReadFields(
             GeneratorExecutionContext context,
             ITypeSymbol type,
             List<DataMemberSymbol> members,
             ITypeSymbol? initializerScope,
             ImmutableList<(ITypeSymbol Receiver, ITypeSymbol Containing)> inProgress,
-            List<(int Index, string ReadStatement, bool AlwaysRejectDuplicate)> extraFields
+            List<(
+                int Index,
+                string ReadStatement,
+                string? AsyncReadStatement,
+                bool AlwaysRejectDuplicate
+            )> extraFields,
+            bool emitAsync
         )
         {
             var options = SymbolUtilities.GetTypeOptions(type);
@@ -484,6 +689,7 @@ namespace Serde
             };
             var classScopeProxyMap = ProxyMap.FromSymbol(type);
             var casesBuilder = new SourceBuilder();
+            var asyncCasesBuilder = new SourceBuilder();
             var localsBuilder = new StringBuilder();
             long assignedMaskValue = 0;
             var skippedIndices = new List<int>();
@@ -561,9 +767,11 @@ namespace Serde
                     initializerScope
                 );
                 localsBuilder.AppendLine($"{memberType} {localName} = {initializer};");
+                var asyncReadCall = ToAsyncReadCall(readValueCall);
                 AppendFieldCase(
                     fieldIndex,
                     $"{localName} = typeDeserialize.{readValueCall}({TypeInfoLocalName}, {IndexLocalName});",
+                    $"{localName} = await typeDeserialize.{asyncReadCall}({TypeInfoLocalName}, {IndexLocalName}).ConfigureAwait(false);",
                     alwaysRejectDuplicate: false
                 );
 
@@ -572,15 +780,18 @@ namespace Serde
                     assignedMaskValue |= 1L << fieldIndex;
                 }
             }
-            foreach (var (index, readStatement, alwaysRejectDuplicate) in extraFields)
+            foreach (
+                var (index, readStatement, asyncReadStatement, alwaysRejectDuplicate) in extraFields
+            )
             {
-                AppendFieldCase(index, readStatement, alwaysRejectDuplicate);
+                AppendFieldCase(index, readStatement, asyncReadStatement, alwaysRejectDuplicate);
             }
             // Skipped members fall through to the unknown member case, so they must come directly
             // before it.
             foreach (var i in skippedIndices)
             {
                 casesBuilder.AppendLine($"case {i}:");
+                asyncCasesBuilder.AppendLine($"case {i}:");
             }
             var unknownMemberBehavior = options.DenyUnknownMembers
                 ? $"""
@@ -590,18 +801,14 @@ namespace Serde
                     typeDeserialize.SkipValue(_l_serdeInfo, {IndexLocalName});
                     break;
                     """;
-            casesBuilder.AppendLine(
-                $"""
-                case Serde.ITypeDeserializer.IndexNotFound:
-                    {unknownMemberBehavior}
-                """
-            );
-            casesBuilder.Append(
-                $"""
-                default:
-                    throw new InvalidOperationException("Unexpected index: " + {IndexLocalName});
-                """
-            );
+            var asyncUnknownMemberBehavior = options.DenyUnknownMembers
+                ? unknownMemberBehavior
+                : $"""
+                    await typeDeserialize.SkipValueAsync(_l_serdeInfo, {IndexLocalName}).ConfigureAwait(false);
+                    break;
+                    """;
+            AppendTrailingCases(casesBuilder, unknownMemberBehavior);
+            AppendTrailingCases(asyncCasesBuilder, asyncUnknownMemberBehavior);
 
             var errorNameOrDiscard = options.DenyUnknownMembers ? IndexErrorName : "_";
             var readLoop = new SourceBuilder(
@@ -626,9 +833,51 @@ namespace Serde
                 typeDeserialize.End({{TypeInfoLocalName}});
                 """
             );
-            return (localsBuilder.ToString(), readLoop.ToString(), assignedMaskValue);
 
-            void AppendFieldCase(int index, string readStatement, bool alwaysRejectDuplicate)
+            string? asyncReadLoop = null;
+            if (emitAsync)
+            {
+                // When the error name isn't used, read just the index. It avoids a tuple-returning
+                // ValueTask and its deconstruction temporaries on every iteration.
+                var asyncTryReadIndex = options.DenyUnknownMembers
+                    ? $"var ({IndexLocalName}, {errorNameOrDiscard}) = await typeDeserialize.TryReadIndexWithNameAsync({TypeInfoLocalName}).ConfigureAwait(false);"
+                    : $"var {IndexLocalName} = await typeDeserialize.TryReadIndexAsync({TypeInfoLocalName}).ConfigureAwait(false);";
+                asyncReadLoop = new SourceBuilder(
+                    $$"""
+                    {{assignedVarType}} {{AssignedVarName}} = 0;
+
+                    var {{TypeInfoLocalName}} = global::Serde.SerdeInfoProvider.GetInfo(this);
+                    var typeDeserialize = await deserializer.ReadTypeAsync({{TypeInfoLocalName}}).ConfigureAwait(false);
+                    while (true)
+                    {
+                        {{asyncTryReadIndex}}
+                        if ({{IndexLocalName}} == Serde.ITypeDeserializer.EndOfType)
+                        {
+                            break;
+                        }
+
+                        switch ({{IndexLocalName}})
+                        {
+                            {{asyncCasesBuilder}}
+                        }
+                    }
+                    await typeDeserialize.EndAsync({{TypeInfoLocalName}}).ConfigureAwait(false);
+                    """
+                ).ToString();
+            }
+            return (
+                localsBuilder.ToString(),
+                readLoop.ToString(),
+                asyncReadLoop,
+                assignedMaskValue
+            );
+
+            void AppendFieldCase(
+                int index,
+                string readStatement,
+                string? asyncReadStatement,
+                bool alwaysRejectDuplicate
+            )
             {
                 var duplicateKeyCheck =
                     options.AllowDuplicateKeys && !alwaysRejectDuplicate
@@ -641,6 +890,31 @@ namespace Serde
                         {readStatement}
                         {AssignedVarName} |= (({assignedVarType})1) << {index};
                         break;
+                    """
+                );
+                asyncCasesBuilder.AppendLine(
+                    $"""
+                    case {index}:
+                        {duplicateKeyCheck}
+                        {asyncReadStatement}
+                        {AssignedVarName} |= (({assignedVarType})1) << {index};
+                        break;
+                    """
+                );
+            }
+
+            void AppendTrailingCases(SourceBuilder builder, string unknownBehavior)
+            {
+                builder.AppendLine(
+                    $"""
+                    case Serde.ITypeDeserializer.IndexNotFound:
+                        {unknownBehavior}
+                    """
+                );
+                builder.Append(
+                    $"""
+                    default:
+                        throw new InvalidOperationException("Unexpected index: " + {IndexLocalName});
                     """
                 );
             }

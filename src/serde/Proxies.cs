@@ -13,7 +13,7 @@ internal interface ISerdePrimitive<TSelf, T> : ISerde<T>, ISerdeProvider<TSelf, 
     public static new abstract ISerdeInfo SerdeInfo { get; }
 }
 
-public sealed class BoolProxy : ISerdePrimitive<BoolProxy, bool>
+public sealed partial class BoolProxy : ISerdePrimitive<BoolProxy, bool>
 {
     public static BoolProxy Instance { get; } = new();
 
@@ -44,7 +44,7 @@ public sealed class BoolProxy : ISerdePrimitive<BoolProxy, bool>
     ) => deserializer.ReadBool(info, index);
 }
 
-public sealed class CharProxy : ISerdePrimitive<CharProxy, char>
+public sealed partial class CharProxy : ISerdePrimitive<CharProxy, char>
 {
     public static CharProxy Instance { get; } = new();
 
@@ -75,7 +75,7 @@ public sealed class CharProxy : ISerdePrimitive<CharProxy, char>
     ) => deserializer.ReadChar(info, index);
 }
 
-public sealed class U8Proxy : ISerdePrimitive<U8Proxy, byte>
+public sealed partial class U8Proxy : ISerdePrimitive<U8Proxy, byte>
 {
     public static U8Proxy Instance { get; } = new();
 
@@ -105,7 +105,7 @@ public sealed class U8Proxy : ISerdePrimitive<U8Proxy, byte>
     ) => deserializer.ReadU8(info, index);
 }
 
-public sealed class U16Proxy : ISerdePrimitive<U16Proxy, ushort>
+public sealed partial class U16Proxy : ISerdePrimitive<U16Proxy, ushort>
 {
     public static U16Proxy Instance { get; } = new();
 
@@ -136,7 +136,7 @@ public sealed class U16Proxy : ISerdePrimitive<U16Proxy, ushort>
     ) => serializer.WriteU16(info, index, value);
 }
 
-public sealed class U32Proxy : ISerdePrimitive<U32Proxy, uint>
+public sealed partial class U32Proxy : ISerdePrimitive<U32Proxy, uint>
 {
     public static U32Proxy Instance { get; } = new();
 
@@ -167,7 +167,7 @@ public sealed class U32Proxy : ISerdePrimitive<U32Proxy, uint>
     ) => serializer.WriteU32(info, index, value);
 }
 
-public sealed class U64Proxy : ISerdePrimitive<U64Proxy, ulong>
+public sealed partial class U64Proxy : ISerdePrimitive<U64Proxy, ulong>
 {
     public static U64Proxy Instance { get; } = new();
 
@@ -198,7 +198,7 @@ public sealed class U64Proxy : ISerdePrimitive<U64Proxy, ulong>
     ) => deserializer.ReadU64(info, index);
 }
 
-public sealed class U128Proxy : ISerdePrimitive<U128Proxy, UInt128>
+public sealed partial class U128Proxy : ISerdePrimitive<U128Proxy, UInt128>
 {
     public static U128Proxy Instance { get; } = new();
 
@@ -230,7 +230,7 @@ public sealed class U128Proxy : ISerdePrimitive<U128Proxy, UInt128>
     ) => deserializer.ReadU128(info, index);
 }
 
-public sealed class I8Proxy : ISerdePrimitive<I8Proxy, sbyte>
+public sealed partial class I8Proxy : ISerdePrimitive<I8Proxy, sbyte>
 {
     public static I8Proxy Instance { get; } = new();
 
@@ -261,7 +261,7 @@ public sealed class I8Proxy : ISerdePrimitive<I8Proxy, sbyte>
     ) => deserializer.ReadI8(info, index);
 }
 
-public sealed class I16Proxy : ISerdePrimitive<I16Proxy, short>
+public sealed partial class I16Proxy : ISerdePrimitive<I16Proxy, short>
 {
     public static I16Proxy Instance { get; } = new();
 
@@ -292,7 +292,7 @@ public sealed class I16Proxy : ISerdePrimitive<I16Proxy, short>
     ) => deserializer.ReadI16(info, index);
 }
 
-public sealed class I32Proxy : ISerdePrimitive<I32Proxy, int>
+public sealed partial class I32Proxy : ISerdePrimitive<I32Proxy, int>
 {
     public static I32Proxy Instance { get; } = new();
 
@@ -322,7 +322,7 @@ public sealed class I32Proxy : ISerdePrimitive<I32Proxy, int>
     ) => deserializer.ReadI32(info, index);
 }
 
-public sealed class I64Proxy : ISerdePrimitive<I64Proxy, long>
+public sealed partial class I64Proxy : ISerdePrimitive<I64Proxy, long>
 {
     public static I64Proxy Instance { get; } = new();
 
@@ -353,7 +353,7 @@ public sealed class I64Proxy : ISerdePrimitive<I64Proxy, long>
     ) => deserializer.ReadI64(info, index);
 }
 
-public sealed class I128Proxy : ISerdePrimitive<I128Proxy, Int128>
+public sealed partial class I128Proxy : ISerdePrimitive<I128Proxy, Int128>
 {
     public static I128Proxy Instance { get; } = new();
 
@@ -384,7 +384,7 @@ public sealed class I128Proxy : ISerdePrimitive<I128Proxy, Int128>
     ) => deserializer.ReadI128(info, index);
 }
 
-public sealed class F16Proxy : ISerdePrimitive<F16Proxy, Half>
+public sealed partial class F16Proxy : ISerdePrimitive<F16Proxy, Half>
 {
     public static F16Proxy Instance { get; } = new();
 
@@ -412,7 +412,7 @@ public sealed class F16Proxy : ISerdePrimitive<F16Proxy, Half>
     ) => deserializer.ReadF16(info, index);
 }
 
-public sealed class F32Proxy : ISerdePrimitive<F32Proxy, float>
+public sealed partial class F32Proxy : ISerdePrimitive<F32Proxy, float>
 {
     public static F32Proxy Instance { get; } = new();
 
@@ -440,7 +440,7 @@ public sealed class F32Proxy : ISerdePrimitive<F32Proxy, float>
     ) => deserializer.ReadF32(info, index);
 }
 
-public sealed class F64Proxy : ISerdePrimitive<F64Proxy, double>
+public sealed partial class F64Proxy : ISerdePrimitive<F64Proxy, double>
 {
     public static F64Proxy Instance { get; } = new();
 
@@ -469,7 +469,7 @@ public sealed class F64Proxy : ISerdePrimitive<F64Proxy, double>
     ) => deserializer.ReadF64(info, index);
 }
 
-public sealed class DecimalProxy : ISerdePrimitive<DecimalProxy, decimal>
+public sealed partial class DecimalProxy : ISerdePrimitive<DecimalProxy, decimal>
 {
     public static DecimalProxy Instance { get; } = new();
 
@@ -499,7 +499,7 @@ public sealed class DecimalProxy : ISerdePrimitive<DecimalProxy, decimal>
     ) => serializer.WriteDecimal(info, index, value);
 }
 
-public sealed class StringProxy : ISerdePrimitive<StringProxy, string>
+public sealed partial class StringProxy : ISerdePrimitive<StringProxy, string>
 {
     public static StringProxy Instance { get; } = new();
 
@@ -579,7 +579,7 @@ public static class BoxProxy
     }
 }
 
-public static class NullableProxy
+public static partial class NullableProxy
 {
     public sealed class Ser<T, TProvider> : ISerialize<T?>, ISerializeProvider<T?>
         where T : struct
@@ -624,7 +624,7 @@ public static class NullableProxy
         }
     }
 
-    public sealed class De<T, TProvider> : IDeserialize<T?>, IDeserializeProvider<T?>
+    public sealed partial class De<T, TProvider> : IDeserialize<T?>, IDeserializeProvider<T?>
         where T : struct
         where TProvider : IDeserializeProvider<T>
     {
@@ -662,7 +662,7 @@ public static class NullableProxy
     }
 }
 
-public static class NullableRefProxy
+public static partial class NullableRefProxy
 {
     public sealed class Ser<T, TProvider> : ISerialize<T?>, ISerializeProvider<T?>
         where T : class?
@@ -690,7 +690,7 @@ public static class NullableRefProxy
         }
     }
 
-    public sealed class De<T, TProvider> : IDeserialize<T?>, IDeserializeProvider<T?>
+    public sealed partial class De<T, TProvider> : IDeserialize<T?>, IDeserializeProvider<T?>
         where T : class
         where TProvider : IDeserializeProvider<T>
     {
@@ -710,7 +710,7 @@ public static class NullableRefProxy
     }
 }
 
-public sealed class GuidProxy : ISerdePrimitive<GuidProxy, Guid>
+public sealed partial class GuidProxy : ISerdePrimitive<GuidProxy, Guid>
 {
     public static GuidProxy Instance { get; } = new();
 
