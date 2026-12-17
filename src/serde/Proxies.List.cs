@@ -83,6 +83,19 @@ public abstract class DeListBase<TSelf, T, TList, TFixBuilder, TVarBuilder, TPro
             deCollection.End(info);
             return FromFix(builder);
         }
+        else if (CanCreateFromSpan)
+        {
+            var scratch = CollectionScratch<T>.Rent();
+            int index;
+            while ((index = deCollection.TryReadIndex(info)) != ITypeDeserializer.EndOfType)
+            {
+                scratch.Add(_de.DeserializeAsField(deCollection, info, index));
+            }
+            deCollection.End(info);
+            var result = CreateFromSpan(scratch.Span);
+            scratch.Return();
+            return result;
+        }
         else
         {
             var builder = GetVarBuilder();
@@ -101,6 +114,20 @@ public abstract class DeListBase<TSelf, T, TList, TFixBuilder, TVarBuilder, TPro
             return FromVar(builder);
         }
     }
+
+    /// <summary>
+    /// True if <see cref="CreateFromSpan"/> is implemented. A collection whose size isn't known
+    /// up front is then read into a reused buffer and built in one step, instead of through
+    /// the variable-size builder.
+    /// </summary>
+    protected virtual bool CanCreateFromSpan => false;
+
+    /// <summary>
+    /// Creates the collection from all of its elements. Only called if
+    /// <see cref="CanCreateFromSpan"/> is true. The span is only valid during the call.
+    /// </summary>
+    protected virtual TList CreateFromSpan(ReadOnlySpan<T> items) =>
+        throw new NotSupportedException();
 
     protected abstract TFixBuilder GetFixBuilder(int size);
     protected abstract void FixAdd(TFixBuilder builder, T item);
@@ -187,6 +214,10 @@ public static class ArrayProxy
         protected override T[] FromFix(ArrayBuilder builder) => builder.ToArray();
 
         protected override T[] FromVar(List<T> builder) => builder.ToArray();
+
+        protected override bool CanCreateFromSpan => true;
+
+        protected override T[] CreateFromSpan(ReadOnlySpan<T> items) => items.ToArray();
     }
 }
 
@@ -235,6 +266,16 @@ public static class ListProxy
         }
 
         protected override List<T> ToList(List<T> builder) => builder;
+
+        protected override bool CanCreateFromSpan => true;
+
+        protected override List<T> CreateFromSpan(ReadOnlySpan<T> items)
+        {
+            var list = new List<T>(items.Length);
+            CollectionsMarshal.SetCount(list, items.Length);
+            items.CopyTo(CollectionsMarshal.AsSpan(list));
+            return list;
+        }
     }
 }
 
@@ -281,5 +322,10 @@ public static class ImmutableArrayProxy
 
         protected override ImmutableArray<T> ToList(ImmutableArray<T>.Builder builder) =>
             builder.ToImmutable();
+
+        protected override bool CanCreateFromSpan => true;
+
+        protected override ImmutableArray<T> CreateFromSpan(ReadOnlySpan<T> items) =>
+            ImmutableArray.Create(items);
     }
 }

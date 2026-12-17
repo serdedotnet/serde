@@ -167,6 +167,8 @@ namespace Serde
         protected abstract TVarBuilder GetVarBuilder();
         protected abstract void FixAdd(TFixBuilder builder, T item);
         protected abstract void VarAdd(TVarBuilder builder, T item);
+        protected virtual TList CreateFromSpan(System.ReadOnlySpan<T> items);
+        protected virtual bool CanCreateFromSpan { get; }
         public TList Deserialize(Serde.IDeserializer deserializer);
         public abstract Serde.ISerdeInfo SerdeInfo { get; }
         public static Serde.IDeserialize<TList> Instance { get; }
