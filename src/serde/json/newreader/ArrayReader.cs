@@ -107,15 +107,31 @@ internal struct MemoryReader(ReadOnlyMemory<byte> bytes) : IByteReader
         }
     }
 
+    /// <summary>
+    /// The bytes that end the plain run of a JSON string: the closing quote, the start of an
+    /// escape sequence, and control characters, which are invalid inside strings.
+    /// </summary>
+    private static readonly SearchValues<byte> s_stringSpecialBytes = SearchValues.Create(
+        CreateStringSpecialBytes()
+    );
+
+    private static byte[] CreateStringSpecialBytes()
+    {
+        var bytes = new byte[0x22];
+        for (int i = 0; i < 0x20; i++)
+        {
+            bytes[i] = (byte)i;
+        }
+        bytes[0x20] = (byte)'"';
+        bytes[0x21] = (byte)'\\';
+        return bytes;
+    }
+
     private void SkipToEscape()
     {
         var span = _bytes.Span.Slice(_pos);
-        var offset = 0;
-        while (offset < span.Length && !IsEscape(span[offset], includingControlChars: true))
-        {
-            offset++;
-        }
-        _pos += offset;
+        var offset = span.IndexOfAny(s_stringSpecialBytes);
+        _pos += offset < 0 ? span.Length : offset;
     }
 
     /// <summary>
@@ -184,10 +200,5 @@ internal struct MemoryReader(ReadOnlyMemory<byte> bytes) : IByteReader
                 scratch!.Add((byte)c);
             }
         }
-    }
-
-    private static bool IsEscape(byte b, bool includingControlChars)
-    {
-        return b == (byte)'"' || b == (byte)'\\' || (includingControlChars && (b < 0x20));
     }
 }
