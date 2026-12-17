@@ -10,12 +10,15 @@ namespace Serde.Json;
 partial class JsonSerializer
 {
     private readonly Utf8JsonWriter _writer;
-    private readonly KeySerializer _keySerializer;
+
+    // The type serializers for collections hold no state of their own, so one of each is shared
+    // by every collection this serializer writes. Created on first use.
+    private EnumerableImpl? _enumerableImpl;
+    private DictImpl? _dictImpl;
 
     internal JsonSerializer(Utf8JsonWriter writer)
     {
         _writer = writer;
-        _keySerializer = new KeySerializer(this);
     }
 
     /// <summary>
@@ -183,13 +186,13 @@ partial class JsonSerializer : ISerializer
         {
             case InfoKind.Dictionary:
                 _writer.WriteStartObject();
-                return new DictImpl(this);
+                return _dictImpl ??= new DictImpl(this);
             case InfoKind.List:
                 _writer.WriteStartArray();
-                return new EnumerableImpl(this);
+                return _enumerableImpl ??= new EnumerableImpl(this);
             case InfoKind.Tuple:
                 _writer.WriteStartArray();
-                return new EnumerableImpl(this);
+                return _enumerableImpl ??= new EnumerableImpl(this);
             default:
                 throw new ArgumentException(
                     $"TypeKind is {info.Kind}, expected Enumerable or Dictionary"
