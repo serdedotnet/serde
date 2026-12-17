@@ -308,6 +308,19 @@ public static class SerdeInfo
     }
 }
 
+/// <summary>
+/// A field lookup that checks an expected field first. Fields usually appear in the same order as
+/// they're declared, so when they're read in sequence this avoids searching for most of them.
+/// </summary>
+internal interface IHintedFieldLookup
+{
+    /// <summary>
+    /// Returns the same result as <see cref="ISerdeInfo.TryGetIndex(Utf8Span)"/>, checking
+    /// <paramref name="expectedIndex"/> first.
+    /// </summary>
+    int TryGetIndex(Utf8Span utf8FieldName, int expectedIndex);
+}
+
 public static class SerdeInfoExtensions
 {
     public static ISerdeInfo WithName(this ISerdeInfo @this, string newName) =>
@@ -433,7 +446,7 @@ file interface INoFieldsInfo : ISerdeInfo
 ///
 /// It can also be used to get the custom attributes for a field.
 /// </summary>
-file sealed record TypeWithFieldsInfo : ISerdeInfo
+file sealed record TypeWithFieldsInfo : ISerdeInfo, IHintedFieldLookup
 {
     // The field names are sorted by the Utf8 representation of the field name.
     private readonly ImmutableArray<(ReadOnlyMemory<byte> Utf8Name, int Index)> _nameToIndex;
@@ -559,6 +572,19 @@ file sealed record TypeWithFieldsInfo : ISerdeInfo
         int mapIndex = BinarySearch(_nameToIndex.AsSpan(), utf8FieldName);
 
         return mapIndex < 0 ? ITypeDeserializer.IndexNotFound : _nameToIndex[mapIndex].Index;
+    }
+
+    public int TryGetIndex(Utf8Span utf8FieldName, int expectedIndex)
+    {
+        var infos = _indexToInfo.AsSpan();
+        if (
+            (uint)expectedIndex < (uint)infos.Length
+            && infos[expectedIndex].Utf8Name.Span.SequenceEqual(utf8FieldName)
+        )
+        {
+            return expectedIndex;
+        }
+        return TryGetIndex(utf8FieldName);
     }
 
     [Experimental("SerdeExperimentalFieldInfo")]
