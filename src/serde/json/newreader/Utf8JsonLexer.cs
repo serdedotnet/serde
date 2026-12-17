@@ -34,10 +34,14 @@ internal struct Utf8JsonLexer<TReader>(TReader byteReader)
         return result;
     }
 
-    public decimal GetDecimal(ScratchBuffer scratch)
+    public decimal GetDecimal()
     {
         CheckNumber();
-        var span = LexNumber(skipOnly: false, scratch);
+        return ParseDecimal(LexNumber(skipOnly: false));
+    }
+
+    private static decimal ParseDecimal(Utf8Span span)
+    {
         if (
             !Utf8Parser.TryParse(span, out decimal result, out var bytesConsumed)
             || span.Length != bytesConsumed
@@ -48,10 +52,10 @@ internal struct Utf8JsonLexer<TReader>(TReader byteReader)
         return result;
     }
 
-    public double GetDouble(ScratchBuffer scratch)
+    public double GetDouble()
     {
         CheckNumber();
-        var span = LexNumber(skipOnly: false, scratch);
+        var span = LexNumber(skipOnly: false);
         if (
             !Utf8Parser.TryParse(span, out double result, out var bytesConsumed)
             || span.Length != bytesConsumed
@@ -71,12 +75,26 @@ internal struct Utf8JsonLexer<TReader>(TReader byteReader)
         }
     }
 
-    public long GetInt64(ScratchBuffer scratch) => (long)GetDecimal(scratch);
-
-    public Int128 GetInt128(ScratchBuffer scratch)
+    public long GetInt64()
     {
         CheckNumber();
-        var span = LexNumber(skipOnly: false, scratch);
+        var span = LexNumber(skipOnly: false);
+        if (
+            Utf8Parser.TryParse(span, out long result, out var bytesConsumed)
+            && bytesConsumed == span.Length
+        )
+        {
+            return result;
+        }
+        // Fractions, exponents, and out-of-range values go through decimal, which truncates or
+        // throws as before.
+        return (long)ParseDecimal(span);
+    }
+
+    public Int128 GetInt128()
+    {
+        CheckNumber();
+        var span = LexNumber(skipOnly: false);
         if (!Int128.TryParse(span, CultureInfo.InvariantCulture, out var result))
         {
             throw new JsonException(
@@ -86,12 +104,26 @@ internal struct Utf8JsonLexer<TReader>(TReader byteReader)
         return result;
     }
 
-    public ulong GetUInt64(ScratchBuffer scratch) => (ulong)GetDecimal(scratch);
-
-    public UInt128 GetUInt128(ScratchBuffer scratch)
+    public ulong GetUInt64()
     {
         CheckNumber();
-        var span = LexNumber(skipOnly: false, scratch);
+        var span = LexNumber(skipOnly: false);
+        if (
+            Utf8Parser.TryParse(span, out ulong result, out var bytesConsumed)
+            && bytesConsumed == span.Length
+        )
+        {
+            return result;
+        }
+        // Signs, fractions, exponents, and out-of-range values go through decimal, which
+        // truncates or throws as before.
+        return (ulong)ParseDecimal(span);
+    }
+
+    public UInt128 GetUInt128()
+    {
+        CheckNumber();
+        var span = LexNumber(skipOnly: false);
         if (!UInt128.TryParse(span, CultureInfo.InvariantCulture, out var result))
         {
             throw new JsonException(
@@ -134,7 +166,7 @@ internal struct Utf8JsonLexer<TReader>(TReader byteReader)
                 _ = byteReader.LexUtf8Span(skipOnly: true, null);
                 break;
             case (byte)'-' or (>= (byte)'0' and <= (byte)'9'):
-                LexNumber(skipOnly: true, null);
+                LexNumber(skipOnly: true);
                 break;
             default:
                 throw new JsonException("Unexpected char: " + (char)peek);
@@ -232,15 +264,15 @@ internal struct Utf8JsonLexer<TReader>(TReader byteReader)
     }
 
     /// <summary>
-    /// Scan a JSON number. If <paramref name="skipOnly"/> is true, this method will only skip the
-    /// number and always returns a default span.
+    /// Scan a JSON number and return it as a slice of the input. JSON numbers can't contain
+    /// escapes, so no copy is needed. If <paramref name="skipOnly"/> is true, this method will
+    /// only skip the number and always returns a default span.
     ///
     /// See <a href="https://www.json.org/json-en.html" /> for the JSON number format.
-    ///
-    /// <paramref name="scratch"/> may be null if <paramref name="skipOnly"/> is true.
     /// </summary>
-    private Utf8Span LexNumber(bool skipOnly, ScratchBuffer? scratch)
+    private Utf8Span LexNumber(bool skipOnly)
     {
+        var start = byteReader.Position;
         var b = PeekOrThrow();
         Debug.Assert(b is (byte)'-' or (>= (byte)'0' and <= (byte)'9'));
 
@@ -248,7 +280,6 @@ internal struct Utf8JsonLexer<TReader>(TReader byteReader)
         switch (b)
         {
             case (byte)'-':
-                AddOrSkip(b, skipOnly, scratch);
                 Advance();
                 b = PeekOrThrow();
                 break;
@@ -260,7 +291,6 @@ internal struct Utf8JsonLexer<TReader>(TReader byteReader)
         // digits
         if (b == (byte)'0')
         {
-            AddOrSkip(b, skipOnly, scratch);
             Advance();
 
             peek = Peek();
@@ -276,11 +306,10 @@ internal struct Utf8JsonLexer<TReader>(TReader byteReader)
                 throw new InvalidOperationException("expected 1-9");
             }
 
-            AddOrSkip(b, skipOnly, scratch);
             Advance();
 
             // Lex integer part
-            peek = LexDigits(skipOnly, scratch);
+            peek = LexDigits();
             if (peek == IByteReader.EndOfStream)
             {
                 goto ReturnSpan;
@@ -293,7 +322,6 @@ internal struct Utf8JsonLexer<TReader>(TReader byteReader)
                 goto ReturnSpan;
             case (short)'.':
                 // Fractional part
-                AddOrSkip((byte)'.', skipOnly, scratch);
                 Advance();
 
                 b = PeekOrThrow();
@@ -302,7 +330,7 @@ internal struct Utf8JsonLexer<TReader>(TReader byteReader)
                     throw new InvalidOperationException("expected 0-9");
                 }
 
-                peek = LexDigits(skipOnly, scratch);
+                peek = LexDigits();
                 if (peek == IByteReader.EndOfStream)
                 {
                     goto ReturnSpan;
@@ -317,13 +345,11 @@ internal struct Utf8JsonLexer<TReader>(TReader byteReader)
         if (b is (byte)'e' or (byte)'E')
         {
             // Exponent part
-            AddOrSkip(b, skipOnly, scratch);
             Advance();
 
             b = PeekOrThrow();
             if (b is (byte)'-' or (byte)'+')
             {
-                AddOrSkip(b, skipOnly, scratch);
                 Advance();
                 b = PeekOrThrow();
             }
@@ -331,7 +357,7 @@ internal struct Utf8JsonLexer<TReader>(TReader byteReader)
             {
                 throw new InvalidOperationException("expected 0-9");
             }
-            LexDigits(skipOnly, scratch);
+            LexDigits();
         }
 
         ReturnSpan:
@@ -339,15 +365,13 @@ internal struct Utf8JsonLexer<TReader>(TReader byteReader)
         {
             return default;
         }
-        return scratch!.Span;
+        return byteReader.SliceFrom(start);
     }
 
     /// <summary>
     /// Lex a sequence of digits 0-9. Returns next character after the digits.
-    ///
-    /// <paramref name="scratch"/> may be null if <paramref name="skipOnly"/> is true.
     /// </summary>
-    private short LexDigits(bool skipOnly, ScratchBuffer? scratch)
+    private short LexDigits()
     {
         while (true)
         {
@@ -355,22 +379,11 @@ internal struct Utf8JsonLexer<TReader>(TReader byteReader)
             switch (peek)
             {
                 case >= (short)'0' and <= (short)'9':
-                    AddOrSkip((byte)peek, skipOnly, scratch);
                     Advance();
                     continue;
             }
             return peek;
         }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void AddOrSkip(byte b, bool skipOnly, ScratchBuffer? scratch)
-    {
-        if (skipOnly)
-        {
-            return;
-        }
-        scratch!.Add(b);
     }
 
     private byte PeekOrThrow() =>

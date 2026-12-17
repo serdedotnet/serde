@@ -88,15 +88,13 @@ internal sealed partial class JsonDeserializer<TReader> : BaseJsonDeserializer, 
     public double ReadF64()
     {
         _ = ThrowIfEos(Reader.SkipWhitespace());
-        _scratch.Clear();
-        return Reader.GetDouble(_scratch);
+        return Reader.GetDouble();
     }
 
     public decimal ReadDecimal()
     {
         _ = ThrowIfEos(Reader.SkipWhitespace());
-        _scratch.Clear();
-        return Reader.GetDecimal(_scratch);
+        return Reader.GetDecimal();
     }
 
     public sbyte ReadI8() => Convert.ToSByte(ReadI64());
@@ -108,15 +106,13 @@ internal sealed partial class JsonDeserializer<TReader> : BaseJsonDeserializer, 
     public long ReadI64()
     {
         _ = ThrowIfEos(Reader.SkipWhitespace());
-        _scratch.Clear();
-        return Reader.GetInt64(_scratch);
+        return Reader.GetInt64();
     }
 
     public Int128 ReadI128()
     {
         _ = ThrowIfEos(Reader.SkipWhitespace());
-        _scratch.Clear();
-        return Reader.GetInt128(_scratch);
+        return Reader.GetInt128();
     }
 
     public string ReadString()
@@ -205,16 +201,14 @@ internal sealed partial class JsonDeserializer<TReader> : BaseJsonDeserializer, 
     public ulong ReadU64()
     {
         Reader.SkipWhitespace();
-        _scratch.Clear();
-        var u64 = Reader.GetUInt64(_scratch);
+        var u64 = Reader.GetUInt64();
         return u64;
     }
 
     public UInt128 ReadU128()
     {
         Reader.SkipWhitespace();
-        _scratch.Clear();
-        var u128 = Reader.GetUInt128(_scratch);
+        var u128 = Reader.GetUInt128();
         return u128;
     }
 

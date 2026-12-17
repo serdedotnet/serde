@@ -67,6 +67,10 @@ internal struct MemoryReader : IByteReader
         return _array[pos];
     }
 
+    public readonly int Position => _pos;
+
+    public readonly ReadOnlySpan<byte> SliceFrom(int start) => Span[start.._pos];
+
     public bool StartsWith(Utf8Span span)
     {
         if (span.Length > _end - _pos)
