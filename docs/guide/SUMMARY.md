@@ -7,3 +7,4 @@
     - [External types](./foreign-types.md)
 - [Custom implementations](./customization.md)
     - [Generic types](./generic-types.md)
+- [Async deserialization](./async.md)

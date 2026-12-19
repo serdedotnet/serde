@@ -8,7 +8,7 @@ namespace Serde.Json.Test;
 
 partial class Vector4Proxy
 {
-    sealed partial class _SerdeObj : global::Serde.ISerde<System.Numerics.Vector4>
+    sealed partial class _SerdeObj : global::Serde.ISerde<System.Numerics.Vector4>, global::Serde.IAsyncDeserialize<System.Numerics.Vector4>
     {
         global::Serde.ISerdeInfo global::Serde.ISerdeInfoProvider.SerdeInfo => Serde.Json.Test.Vector4Proxy.s_serdeInfo;
 
@@ -84,5 +84,69 @@ partial class Vector4Proxy
 
             return newType;
         }
+        [global::System.Runtime.CompilerServices.RuntimeAsyncMethodGeneration(true)]
+        async global::System.Threading.Tasks.ValueTask<System.Numerics.Vector4> global::Serde.IAsyncDeserialize<System.Numerics.Vector4>.DeserializeAsync(global::Serde.IAsyncDeserializer deserializer)
+        {
+            float _l_x = default!;
+            float _l_y = default!;
+            float _l_z = default!;
+            float _l_w = default!;
+
+            byte _r_assignedValid = 0;
+
+            var _l_serdeInfo = global::Serde.SerdeInfoProvider.GetInfo(this);
+            var typeDeserialize = await deserializer.ReadTypeAsync(_l_serdeInfo).ConfigureAwait(false);
+            while (true)
+            {
+                var _l_index_ = await typeDeserialize.TryReadIndexAsync(_l_serdeInfo).ConfigureAwait(false);
+                if (_l_index_ == Serde.ITypeDeserializer.EndOfType)
+                {
+                    break;
+                }
+
+                switch (_l_index_)
+                {
+                    case 0:
+                        Serde.DeserializeException.ThrowIfDuplicate(_r_assignedValid, 0, _l_serdeInfo);
+                        _l_x = await typeDeserialize.ReadF32Async(_l_serdeInfo, _l_index_).ConfigureAwait(false);
+                        _r_assignedValid |= ((byte)1) << 0;
+                        break;
+                    case 1:
+                        Serde.DeserializeException.ThrowIfDuplicate(_r_assignedValid, 1, _l_serdeInfo);
+                        _l_y = await typeDeserialize.ReadF32Async(_l_serdeInfo, _l_index_).ConfigureAwait(false);
+                        _r_assignedValid |= ((byte)1) << 1;
+                        break;
+                    case 2:
+                        Serde.DeserializeException.ThrowIfDuplicate(_r_assignedValid, 2, _l_serdeInfo);
+                        _l_z = await typeDeserialize.ReadF32Async(_l_serdeInfo, _l_index_).ConfigureAwait(false);
+                        _r_assignedValid |= ((byte)1) << 2;
+                        break;
+                    case 3:
+                        Serde.DeserializeException.ThrowIfDuplicate(_r_assignedValid, 3, _l_serdeInfo);
+                        _l_w = await typeDeserialize.ReadF32Async(_l_serdeInfo, _l_index_).ConfigureAwait(false);
+                        _r_assignedValid |= ((byte)1) << 3;
+                        break;
+                    case Serde.ITypeDeserializer.IndexNotFound:
+                        await typeDeserialize.SkipValueAsync(_l_serdeInfo, _l_index_).ConfigureAwait(false);
+                        break;
+                    default:
+                        throw new InvalidOperationException("Unexpected index: " + _l_index_);
+                }
+            }
+            await typeDeserialize.EndAsync(_l_serdeInfo).ConfigureAwait(false);
+            if ((_r_assignedValid & 0b1111) != 0b1111)
+            {
+                throw Serde.DeserializeException.UnassignedMember(_r_assignedValid, 0b1111, _l_serdeInfo);
+            }
+            var newType = new System.Numerics.Vector4() {
+                X = _l_x,
+                Y = _l_y,
+                Z = _l_z,
+                W = _l_w,
+            };
+
+            return newType;
+        }
+
     }
 }

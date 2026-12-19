@@ -21,11 +21,20 @@ namespace Serde.Test
     public class JsonFsCheck : TestBase
     {
         private static readonly EmitOptions s_emitOptions = new EmitOptions();
-        private static readonly ReferenceAssemblies s_net10Refs = new ReferenceAssemblies(
+        // The references must match the TFM of the Serde assembly under test.
+#if NET11_0_OR_GREATER
+        private static readonly ReferenceAssemblies s_netRefs = new ReferenceAssemblies(
+            "net11.0",
+            new PackageIdentity("Microsoft.NETCore.App.Ref", "11.0.0"),
+            Path.Combine("ref", "net11.0")
+        ).WithNuGetConfigFilePath(Path.Combine(GetDirectoryPath(), "..", "..", "NuGet.config"));
+#else
+        private static readonly ReferenceAssemblies s_netRefs = new ReferenceAssemblies(
             "net10.0",
             new PackageIdentity("Microsoft.NETCore.App.Ref", "10.0.0-rc.2.25502.107"),
             Path.Combine("ref", "net10.0")
         ).WithNuGetConfigFilePath(Path.Combine(GetDirectoryPath(), "..", "..", "NuGet.config"));
+#endif
 
         private static string GetDirectoryPath([CallerFilePath] string path = "") =>
             Path.GetDirectoryName(path)!;
@@ -37,7 +46,7 @@ namespace Serde.Test
         [Fact]
         public async Task CheckPrimitiveEquivalentsAsync()
         {
-            var resolvedRefs = await s_net10Refs.ResolveAsync(null, CancellationToken);
+            var resolvedRefs = await s_netRefs.ResolveAsync(null, CancellationToken);
 
             TestTypeGenerators
                 .GenTopLevelTypeDef.Array[100]

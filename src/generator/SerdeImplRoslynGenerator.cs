@@ -100,6 +100,28 @@ public class SerdeImplRoslynGenerator : IIncrementalGenerator
         context.RegisterSourceOutput(generateSerdeTypes, provideOutput);
         context.RegisterSourceOutput(combined, provideOutput);
 
+        // Generated async deserializers carry [RuntimeAsyncMethodGeneration(true)]. The attribute
+        // isn't public in the BCL; the C# compiler recognizes it by name, so define it internally
+        // when the async API is available.
+        var needsRuntimeAsyncAttribute = context.CompilationProvider.Select(
+            static (compilation, _) =>
+                DeserializeImplGen.SupportsAsyncDeserialize(compilation)
+                && compilation.GetTypeByMetadataName(
+                    "System.Runtime.CompilerServices.RuntimeAsyncMethodGenerationAttribute"
+                )
+                    is null
+        );
+        context.RegisterSourceOutput(needsRuntimeAsyncAttribute, static (ctx, needed) =>
+        {
+            if (needed)
+            {
+                ctx.AddSource(
+                    "Serde.RuntimeAsyncMethodGenerationAttribute.g",
+                    RuntimeAsyncAttributeSource
+                );
+            }
+        });
+
         return;
 
         static GenerationOutput GenerateForCtx(
@@ -113,6 +135,23 @@ public class SerdeImplRoslynGenerator : IIncrementalGenerator
             return generationContext.GetOutput();
         }
     }
+
+    private const string RuntimeAsyncAttributeSource = """
+        namespace System.Runtime.CompilerServices
+        {
+            [global::System.AttributeUsage(global::System.AttributeTargets.Method)]
+            internal sealed class RuntimeAsyncMethodGenerationAttribute : global::System.Attribute
+            {
+                public RuntimeAsyncMethodGenerationAttribute(bool runtimeAsync)
+                {
+                    RuntimeAsync = runtimeAsync;
+                }
+
+                public bool RuntimeAsync { get; }
+            }
+        }
+
+        """;
 
     private static void RunGeneration(
         SerdeUsage usage,
@@ -702,6 +741,15 @@ public class SerdeImplRoslynGenerator : IIncrementalGenerator
         // The interface type is the foreign type when present, otherwise the receiver.
         var interfaceType = (ITypeSymbol?)foreignType ?? receiverType;
 
+        // The async deserialization API only exists in the net11.0 build of Serde. When it's
+        // available, every generated deserializer implements it alongside the sync interface.
+        var emitAsync =
+            usage.HasFlag(SerdeUsage.Deserialize)
+            && DeserializeImplGen.SupportsAsyncDeserialize(context.Compilation);
+        var asyncBase = emitAsync
+            ? $", global::Serde.IAsyncDeserialize<{interfaceType.ToFqn()}>"
+            : "";
+
         // Generate statements for the implementation
         SourceBuilder implMembers;
         string? baseList;
@@ -722,9 +770,10 @@ public class SerdeImplRoslynGenerator : IIncrementalGenerator
                     receiverType,
                     foreignType,
                     initializerScope,
-                    inProgress
+                    inProgress,
+                    emitAsync
                 );
-                baseList = $" : Serde.IDeserialize<{interfaceType.ToDisplayString()}>";
+                baseList = $" : Serde.IDeserialize<{interfaceType.ToDisplayString()}>{asyncBase}";
                 break;
             case SerdeUsage.Both:
                 implMembers = SerializeImplGen.GenSerialize(
@@ -738,10 +787,11 @@ public class SerdeImplRoslynGenerator : IIncrementalGenerator
                     receiverType,
                     foreignType,
                     initializerScope,
-                    inProgress
+                    inProgress,
+                    emitAsync
                 );
                 implMembers.Append(deserializeMembers);
-                baseList = $" : global::Serde.ISerde<{interfaceType.ToFqn()}>";
+                baseList = $" : global::Serde.ISerde<{interfaceType.ToFqn()}>{asyncBase}";
                 break;
             default:
                 throw ExceptionUtilities.Unreachable;
@@ -761,7 +811,7 @@ public class SerdeImplRoslynGenerator : IIncrementalGenerator
         if (receiverType.TypeKind == TypeKind.Enum)
         {
             var interfaceName = usage.GetInterfaceName();
-            var providerString = $" : Serde.{interfaceName}<{receiverType.ToFqn()}>";
+            var providerString = $" : Serde.{interfaceName}<{receiverType.ToFqn()}>{asyncBase}";
             typeDeclContext.AppendPartialDecl(newType, providerString, implMembers);
         }
         else
@@ -1020,11 +1070,36 @@ public class SerdeImplRoslynGenerator : IIncrementalGenerator
             }
         }
 
+        var emitAsync =
+            deProxy is not null && DeserializeImplGen.SupportsAsyncDeserialize(context.Compilation);
+        if (emitAsync)
+        {
+            implMembers.AppendLine("");
+            var getAsync =
+                $"global::Serde.AsyncDeserializeProvider.GetAsyncDeserialize<{asTypeFqn}, {deProxy}>()";
+            var conversion = recordTupleBridge is { HasCtor: true } asyncBridge
+                ? $"new {receiverDisplay}({string.Join(", ", Enumerable.Range(0, asyncBridge.Elements.Length).Select(i => $"__t.Item{i + 1}"))})"
+                : $"({receiverDisplay})__t";
+            implMembers.AppendLine(
+                $$"""
+                {{DeserializeImplGen.AsyncMethodAttributes}}
+                async global::System.Threading.Tasks.ValueTask<{{receiverDisplay}}> global::Serde.IAsyncDeserialize<{{receiverDisplay}}>.DeserializeAsync(global::Serde.IAsyncDeserializer deserializer)
+                {
+                    var __t = await {{getAsync}}.DeserializeAsync(deserializer).ConfigureAwait(false);
+                    return {{conversion}};
+                }
+                """
+            );
+        }
+        var asyncBase = emitAsync
+            ? $", global::Serde.IAsyncDeserialize<{receiverType.ToFqn()}>"
+            : "";
+
         string baseList = usage switch
         {
             SerdeUsage.Serialize => $" : Serde.ISerialize<{receiverDisplay}>",
-            SerdeUsage.Deserialize => $" : Serde.IDeserialize<{receiverDisplay}>",
-            SerdeUsage.Both => $" : global::Serde.ISerde<{receiverType.ToFqn()}>",
+            SerdeUsage.Deserialize => $" : Serde.IDeserialize<{receiverDisplay}>{asyncBase}",
+            SerdeUsage.Both => $" : global::Serde.ISerde<{receiverType.ToFqn()}>{asyncBase}",
             _ => throw ExceptionUtilities.Unreachable,
         };
 

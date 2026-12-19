@@ -1,6 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFrameworks>net10.0</TargetFrameworks>
+    <!-- net11.0 adds the async deserialization API (IAsyncDeserialize and friends), compiled as
+         runtime-async. net10.0 has no async API. -->
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <Features Condition="'$(TargetFramework)' == 'net11.0'">$(Features);runtime-async=on</Features>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
     <IsPackable>false</IsPackable>
     <DebugType>embedded</DebugType>
@@ -11,7 +14,8 @@
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Version>$(SerdeAssemblyVersion)</Version>
-    <EnableCsSigAnalyzer Condition="'$(TargetFramework)'=='net8.0'">false</EnableCsSigAnalyzer>
+    <!-- PublicApi.cssig tracks the net11.0 API, which is a superset of net10.0. -->
+    <EnableCsSigAnalyzer Condition="'$(TargetFramework)'=='net10.0'">false</EnableCsSigAnalyzer>
   </PropertyGroup>
 
   <ItemGroup>

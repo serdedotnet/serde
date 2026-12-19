@@ -28,7 +28,8 @@ internal partial class DeserializeImplGen
     private static SourceBuilder GenerateEnumDeserializeMethod(
         GeneratorExecutionContext context,
         ITypeSymbol type,
-        TypeSyntax typeSyntax
+        TypeSyntax typeSyntax,
+        bool emitAsync
     )
     {
         Debug.Assert(type.TypeKind == TypeKind.Enum);
@@ -40,7 +41,7 @@ internal partial class DeserializeImplGen
         if (Proxies.EnumSerializesAsUnderlying(enumType))
         {
             var primName = Proxies.TryGetPrimitiveName(enumType.EnumUnderlyingType!)!;
-            return new SourceBuilder(
+            var underlyingSrc = new SourceBuilder(
                 $$"""
 {{typeFqn}} IDeserialize<{{typeFqn}}>.Deserialize(IDeserializer deserializer)
 {
@@ -48,9 +49,34 @@ internal partial class DeserializeImplGen
 }
 """
             );
+            if (emitAsync)
+            {
+                var underlyingType = enumType.EnumUnderlyingType!.ToDisplayString();
+                underlyingSrc.AppendLine("");
+                underlyingSrc.AppendLine(
+                    $$"""
+global::System.Threading.Tasks.ValueTask<{{typeFqn}}> global::Serde.IAsyncDeserialize<{{typeFqn}}>.DeserializeAsync(global::Serde.IAsyncDeserializer deserializer)
+{
+    var valueTask = deserializer.Read{{primName}}Async();
+    return valueTask.IsCompletedSuccessfully
+        ? new global::System.Threading.Tasks.ValueTask<{{typeFqn}}>(({{typeFqn}})valueTask.Result)
+        : AwaitValue(valueTask);
+
+{{AsyncMethodAttributes}}
+    static async global::System.Threading.Tasks.ValueTask<{{typeFqn}}> AwaitValue(global::System.Threading.Tasks.ValueTask<{{underlyingType}}> valueTask)
+        => ({{typeFqn}})await valueTask.ConfigureAwait(false);
+}
+"""
+                );
+            }
+            return underlyingSrc;
         }
 
         var members = SymbolUtilities.GetDataMembers(type, SerdeUsage.Both, context);
+        var indexCases = string.Join(
+            "," + Utilities.NewLine,
+            members.Select((m, i) => $"{i} => {typeSyntax}.{m.Name}")
+        );
         var src = new SourceBuilder(
             $$"""
 {{typeFqn}} IDeserialize<{{typeFqn}}>.Deserialize(IDeserializer deserializer)
@@ -66,6 +92,31 @@ internal partial class DeserializeImplGen
 }
 """
         );
+        if (emitAsync)
+        {
+            src.AppendLine("");
+            src.AppendLine(
+                $$"""
+global::System.Threading.Tasks.ValueTask<{{typeFqn}}> global::Serde.IAsyncDeserialize<{{typeFqn}}>.DeserializeAsync(global::Serde.IAsyncDeserializer deserializer)
+{
+    var serdeInfo = global::Serde.SerdeInfoProvider.GetInfo(this);
+    var indexTask = deserializer.ReadEnumAsync(serdeInfo);
+    return indexTask.IsCompletedSuccessfully
+        ? new global::System.Threading.Tasks.ValueTask<{{typeFqn}}>(FromIndex(indexTask.Result))
+        : AwaitIndex(indexTask);
+
+{{AsyncMethodAttributes}}
+    static async global::System.Threading.Tasks.ValueTask<{{typeFqn}}> AwaitIndex(global::System.Threading.Tasks.ValueTask<int> indexTask)
+        => FromIndex(await indexTask.ConfigureAwait(false));
+
+    static {{typeFqn}} FromIndex(int index) => index switch {
+        {{indexCases}},
+        _ => throw new InvalidOperationException($"Unexpected index: {index}")
+    };
+}
+"""
+            );
+        }
         return src;
     }
 }

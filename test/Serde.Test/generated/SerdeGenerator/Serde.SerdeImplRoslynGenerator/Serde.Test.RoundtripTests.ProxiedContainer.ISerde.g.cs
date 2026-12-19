@@ -10,7 +10,7 @@ partial class RoundtripTests
 {
     partial record ProxiedContainer
     {
-        sealed partial class _SerdeObj : global::Serde.ISerde<Serde.Test.RoundtripTests.ProxiedContainer>
+        sealed partial class _SerdeObj : global::Serde.ISerde<Serde.Test.RoundtripTests.ProxiedContainer>, global::Serde.IAsyncDeserialize<Serde.Test.RoundtripTests.ProxiedContainer>
         {
             global::Serde.ISerdeInfo global::Serde.ISerdeInfoProvider.SerdeInfo => Serde.Test.RoundtripTests.ProxiedContainer.s_serdeInfo;
 
@@ -72,6 +72,56 @@ partial class RoundtripTests
 
                 return newType;
             }
+            [global::System.Runtime.CompilerServices.RuntimeAsyncMethodGeneration(true)]
+            async global::System.Threading.Tasks.ValueTask<Serde.Test.RoundtripTests.ProxiedContainer> global::Serde.IAsyncDeserialize<Serde.Test.RoundtripTests.ProxiedContainer>.DeserializeAsync(global::Serde.IAsyncDeserializer deserializer)
+            {
+                Serde.Test.RoundtripTests.ForeignPoint _l_point = default!;
+                Serde.Test.RoundtripTests.ForeignPoint? _l_optionalpoint = default!;
+
+                byte _r_assignedValid = 0;
+
+                var _l_serdeInfo = global::Serde.SerdeInfoProvider.GetInfo(this);
+                var typeDeserialize = await deserializer.ReadTypeAsync(_l_serdeInfo).ConfigureAwait(false);
+                while (true)
+                {
+                    var _l_index_ = await typeDeserialize.TryReadIndexAsync(_l_serdeInfo).ConfigureAwait(false);
+                    if (_l_index_ == Serde.ITypeDeserializer.EndOfType)
+                    {
+                        break;
+                    }
+
+                    switch (_l_index_)
+                    {
+                        case 0:
+                            Serde.DeserializeException.ThrowIfDuplicate(_r_assignedValid, 0, _l_serdeInfo);
+                            _l_point = await typeDeserialize.ReadValueAsync<Serde.Test.RoundtripTests.ForeignPoint, Serde.Test.RoundtripTests.ForeignPointProxy>(_l_serdeInfo, _l_index_).ConfigureAwait(false);
+                            _r_assignedValid |= ((byte)1) << 0;
+                            break;
+                        case 1:
+                            Serde.DeserializeException.ThrowIfDuplicate(_r_assignedValid, 1, _l_serdeInfo);
+                            _l_optionalpoint = await typeDeserialize.ReadValueAsync<Serde.Test.RoundtripTests.ForeignPoint?, Serde.NullableRefProxy.De<Serde.Test.RoundtripTests.ForeignPoint, Serde.Test.RoundtripTests.ForeignPointProxy>>(_l_serdeInfo, _l_index_).ConfigureAwait(false);
+                            _r_assignedValid |= ((byte)1) << 1;
+                            break;
+                        case Serde.ITypeDeserializer.IndexNotFound:
+                            await typeDeserialize.SkipValueAsync(_l_serdeInfo, _l_index_).ConfigureAwait(false);
+                            break;
+                        default:
+                            throw new InvalidOperationException("Unexpected index: " + _l_index_);
+                    }
+                }
+                await typeDeserialize.EndAsync(_l_serdeInfo).ConfigureAwait(false);
+                if ((_r_assignedValid & 0b1) != 0b1)
+                {
+                    throw Serde.DeserializeException.UnassignedMember(_r_assignedValid, 0b1, _l_serdeInfo);
+                }
+                var newType = new Serde.Test.RoundtripTests.ProxiedContainer() {
+                    Point = _l_point,
+                    OptionalPoint = _l_optionalpoint,
+                };
+
+                return newType;
+            }
+
         }
     }
 }

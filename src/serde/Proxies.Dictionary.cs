@@ -43,9 +43,15 @@ public abstract class SerDictBase<TSelf, TK, TV, TDict, TKProvider, TVProvider>
     }
 }
 
-public abstract class DeDictBase<TSelf, TKey, TValue, TDict, TBuilder, TKProvider, TVProvider>
-    : IDeserialize<TDict>,
-        IDeserializeProvider<TDict>
+public abstract partial class DeDictBase<
+    TSelf,
+    TKey,
+    TValue,
+    TDict,
+    TBuilder,
+    TKProvider,
+    TVProvider
+> : IDeserialize<TDict>, IDeserializeProvider<TDict>
     where TSelf : IDeserialize<TDict>, new()
     where TBuilder : ICollection
     where TKey : notnull

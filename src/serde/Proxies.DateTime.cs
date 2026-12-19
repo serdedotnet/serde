@@ -2,7 +2,7 @@ using System;
 
 namespace Serde;
 
-public sealed class DateTimeProxy : ISerdePrimitive<DateTimeProxy, DateTime>
+public sealed partial class DateTimeProxy : ISerdePrimitive<DateTimeProxy, DateTime>
 {
     public static DateTimeProxy Instance { get; } = new();
 
@@ -32,7 +32,8 @@ public sealed class DateTimeProxy : ISerdePrimitive<DateTimeProxy, DateTime>
     ) => deserializer.ReadDateTime(info, index);
 }
 
-public sealed class DateTimeOffsetProxy : ISerdePrimitive<DateTimeOffsetProxy, DateTimeOffset>
+public sealed partial class DateTimeOffsetProxy
+    : ISerdePrimitive<DateTimeOffsetProxy, DateTimeOffset>
 {
     public static DateTimeOffsetProxy Instance { get; } = new();
 
@@ -62,7 +63,7 @@ public sealed class DateTimeOffsetProxy : ISerdePrimitive<DateTimeOffsetProxy, D
     ) => deserializer.ReadDateTimeOffset(info, index);
 }
 
-public sealed class DateOnlyProxy : ISerdePrimitive<DateOnlyProxy, DateOnly>
+public sealed partial class DateOnlyProxy : ISerdePrimitive<DateOnlyProxy, DateOnly>
 {
     public static DateOnlyProxy Instance { get; } = new();
 
@@ -92,7 +93,7 @@ public sealed class DateOnlyProxy : ISerdePrimitive<DateOnlyProxy, DateOnly>
     ) => deserializer.ReadDateOnly(info, index);
 }
 
-public sealed class TimeOnlyProxy : ISerdePrimitive<TimeOnlyProxy, TimeOnly>
+public sealed partial class TimeOnlyProxy : ISerdePrimitive<TimeOnlyProxy, TimeOnly>
 {
     public static TimeOnlyProxy Instance { get; } = new();
 

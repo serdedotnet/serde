@@ -10,7 +10,7 @@ partial class SerializeNullTests
 {
     partial class TypeOption
     {
-        sealed partial class _SerdeObj : global::Serde.ISerde<Serde.Test.SerializeNullTests.TypeOption>
+        sealed partial class _SerdeObj : global::Serde.ISerde<Serde.Test.SerializeNullTests.TypeOption>, global::Serde.IAsyncDeserialize<Serde.Test.SerializeNullTests.TypeOption>
         {
             global::Serde.ISerdeInfo global::Serde.ISerdeInfoProvider.SerdeInfo => Serde.Test.SerializeNullTests.TypeOption.s_serdeInfo;
 
@@ -62,6 +62,49 @@ partial class SerializeNullTests
 
                 return newType;
             }
+            [global::System.Runtime.CompilerServices.RuntimeAsyncMethodGeneration(true)]
+            async global::System.Threading.Tasks.ValueTask<Serde.Test.SerializeNullTests.TypeOption> global::Serde.IAsyncDeserialize<Serde.Test.SerializeNullTests.TypeOption>.DeserializeAsync(global::Serde.IAsyncDeserializer deserializer)
+            {
+                string? _l_value = default!;
+
+                byte _r_assignedValid = 0;
+
+                var _l_serdeInfo = global::Serde.SerdeInfoProvider.GetInfo(this);
+                var typeDeserialize = await deserializer.ReadTypeAsync(_l_serdeInfo).ConfigureAwait(false);
+                while (true)
+                {
+                    var _l_index_ = await typeDeserialize.TryReadIndexAsync(_l_serdeInfo).ConfigureAwait(false);
+                    if (_l_index_ == Serde.ITypeDeserializer.EndOfType)
+                    {
+                        break;
+                    }
+
+                    switch (_l_index_)
+                    {
+                        case 0:
+                            Serde.DeserializeException.ThrowIfDuplicate(_r_assignedValid, 0, _l_serdeInfo);
+                            _l_value = await typeDeserialize.ReadValueAsync<string?, Serde.NullableRefProxy.De<string, global::Serde.StringProxy>>(_l_serdeInfo, _l_index_).ConfigureAwait(false);
+                            _r_assignedValid |= ((byte)1) << 0;
+                            break;
+                        case Serde.ITypeDeserializer.IndexNotFound:
+                            await typeDeserialize.SkipValueAsync(_l_serdeInfo, _l_index_).ConfigureAwait(false);
+                            break;
+                        default:
+                            throw new InvalidOperationException("Unexpected index: " + _l_index_);
+                    }
+                }
+                await typeDeserialize.EndAsync(_l_serdeInfo).ConfigureAwait(false);
+                if ((_r_assignedValid & 0b0) != 0b0)
+                {
+                    throw Serde.DeserializeException.UnassignedMember(_r_assignedValid, 0b0, _l_serdeInfo);
+                }
+                var newType = new Serde.Test.SerializeNullTests.TypeOption() {
+                    Value = _l_value,
+                };
+
+                return newType;
+            }
+
         }
     }
 }

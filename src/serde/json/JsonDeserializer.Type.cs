@@ -8,7 +8,7 @@ namespace Serde.Json;
 
 partial class JsonDeserializer<TReader>
 {
-    private sealed class DeType : ITypeDeserializer
+    private sealed partial class DeType : ITypeDeserializer
     {
         private readonly JsonDeserializer<TReader> _deserializer;
 

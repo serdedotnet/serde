@@ -10,7 +10,7 @@ partial class GenericWrapperTests
 {
     partial record struct CustomImArrayExplicitWrapOnMember
     {
-        sealed partial class _SerdeObj : global::Serde.ISerde<Serde.Test.GenericWrapperTests.CustomImArrayExplicitWrapOnMember>
+        sealed partial class _SerdeObj : global::Serde.ISerde<Serde.Test.GenericWrapperTests.CustomImArrayExplicitWrapOnMember>, global::Serde.IAsyncDeserialize<Serde.Test.GenericWrapperTests.CustomImArrayExplicitWrapOnMember>
         {
             global::Serde.ISerdeInfo global::Serde.ISerdeInfoProvider.SerdeInfo => Serde.Test.GenericWrapperTests.CustomImArrayExplicitWrapOnMember.s_serdeInfo;
 
@@ -62,6 +62,49 @@ partial class GenericWrapperTests
 
                 return newType;
             }
+            [global::System.Runtime.CompilerServices.RuntimeAsyncMethodGeneration(true)]
+            async global::System.Threading.Tasks.ValueTask<Serde.Test.GenericWrapperTests.CustomImArrayExplicitWrapOnMember> global::Serde.IAsyncDeserialize<Serde.Test.GenericWrapperTests.CustomImArrayExplicitWrapOnMember>.DeserializeAsync(global::Serde.IAsyncDeserializer deserializer)
+            {
+                Serde.Test.GenericWrapperTests.CustomImArray<int> _l_a = default!;
+
+                byte _r_assignedValid = 0;
+
+                var _l_serdeInfo = global::Serde.SerdeInfoProvider.GetInfo(this);
+                var typeDeserialize = await deserializer.ReadTypeAsync(_l_serdeInfo).ConfigureAwait(false);
+                while (true)
+                {
+                    var _l_index_ = await typeDeserialize.TryReadIndexAsync(_l_serdeInfo).ConfigureAwait(false);
+                    if (_l_index_ == Serde.ITypeDeserializer.EndOfType)
+                    {
+                        break;
+                    }
+
+                    switch (_l_index_)
+                    {
+                        case 0:
+                            Serde.DeserializeException.ThrowIfDuplicate(_r_assignedValid, 0, _l_serdeInfo);
+                            _l_a = await typeDeserialize.ReadValueAsync<Serde.Test.GenericWrapperTests.CustomImArray<int>, Serde.Test.GenericWrapperTests.CustomImArrayProxy.De<int, global::Serde.I32Proxy>>(_l_serdeInfo, _l_index_).ConfigureAwait(false);
+                            _r_assignedValid |= ((byte)1) << 0;
+                            break;
+                        case Serde.ITypeDeserializer.IndexNotFound:
+                            await typeDeserialize.SkipValueAsync(_l_serdeInfo, _l_index_).ConfigureAwait(false);
+                            break;
+                        default:
+                            throw new InvalidOperationException("Unexpected index: " + _l_index_);
+                    }
+                }
+                await typeDeserialize.EndAsync(_l_serdeInfo).ConfigureAwait(false);
+                if ((_r_assignedValid & 0b1) != 0b1)
+                {
+                    throw Serde.DeserializeException.UnassignedMember(_r_assignedValid, 0b1, _l_serdeInfo);
+                }
+                var newType = new Serde.Test.GenericWrapperTests.CustomImArrayExplicitWrapOnMember() {
+                    A = _l_a,
+                };
+
+                return newType;
+            }
+
         }
     }
 }
