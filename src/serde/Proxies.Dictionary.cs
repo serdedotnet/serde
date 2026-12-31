@@ -34,10 +34,23 @@ public abstract class SerDictBase<TSelf, TK, TV, TDict, TKProvider, TVProvider>
         var typeInfo = SerdeInfo;
         var sd = serializer.WriteCollection(typeInfo, value.Count);
         int index = 0;
-        foreach (var (k, v) in value)
+        if (value is Dictionary<TK, TV> dictionary)
         {
-            _keySer.SerializeAsField(sd, typeInfo, index++, k);
-            _valueSer.SerializeAsField(sd, typeInfo, index++, v);
+            // Dictionary's own struct enumerator, rather than a boxed one called through
+            // interfaces.
+            foreach (var (k, v) in dictionary)
+            {
+                _keySer.SerializeAsField(sd, typeInfo, index++, k);
+                _valueSer.SerializeAsField(sd, typeInfo, index++, v);
+            }
+        }
+        else
+        {
+            foreach (var (k, v) in value)
+            {
+                _keySer.SerializeAsField(sd, typeInfo, index++, k);
+                _valueSer.SerializeAsField(sd, typeInfo, index++, v);
+            }
         }
         sd.End(typeInfo);
     }
