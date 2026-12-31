@@ -29,6 +29,18 @@ internal interface IByteReader
     bool StartsWith(ReadOnlySpan<byte> span);
 
     /// <summary>
+    /// The current position in the input. Only meaningful as an argument to <see
+    /// cref="SliceFrom"/>.
+    /// </summary>
+    int Position { get; }
+
+    /// <summary>
+    /// Returns the input from <paramref name="start"/>, a previous <see cref="Position"/>, up to
+    /// the current position.
+    /// </summary>
+    ReadOnlySpan<byte> SliceFrom(int start);
+
+    /// <summary>
     /// Assumes we are one byte past the quote character. Reads a JSON string from the input.
     /// Returns the string as a <see cref="Utf8Span"/>. If <paramref name="skipOnly"/> is true, the
     /// string is not copied to the scratch buffer, and the returned <see cref="Utf8Span"/> is always

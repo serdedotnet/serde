@@ -12,10 +12,33 @@ using static Serde.Json.ThrowHelpers;
 
 namespace Serde.IO;
 
-internal struct MemoryReader(ReadOnlyMemory<byte> bytes) : IByteReader
+internal struct MemoryReader : IByteReader
 {
-    private readonly ReadOnlyMemory<byte> _bytes = bytes;
-    private int _pos = 0;
+    // The input is held as an array and an end index rather than a ReadOnlyMemory<byte>, so that
+    // reading a byte doesn't re-derive a span every time. Positions are absolute indexes into the
+    // array; the input is _array[start.._end].
+    private readonly byte[] _array;
+    private readonly int _end;
+    private int _pos;
+
+    public MemoryReader(ReadOnlyMemory<byte> bytes)
+    {
+        if (!MemoryMarshal.TryGetArray(bytes, out var segment))
+        {
+            // Not array-backed (e.g. a MemoryManager). Copy once rather than paying for
+            // MemoryManager.GetSpan on every read.
+            segment = new ArraySegment<byte>(bytes.ToArray());
+        }
+        _array = segment.Array ?? [];
+        _pos = segment.Offset;
+        _end = segment.Offset + segment.Count;
+    }
+
+    /// <summary>
+    /// The input, indexed by absolute position. Only indexes from the start position to
+    /// <see cref="_end"/> are part of the input.
+    /// </summary>
+    private readonly ReadOnlySpan<byte> Span => new(_array, 0, _end);
 
     public short Next()
     {
@@ -27,32 +50,39 @@ internal struct MemoryReader(ReadOnlyMemory<byte> bytes) : IByteReader
         return b;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Advance(int count = 1)
     {
         _pos += count;
     }
 
-    public short Peek()
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public readonly short Peek()
     {
-        if (_pos >= _bytes.Length)
+        int pos = _pos;
+        if ((uint)pos >= (uint)_end)
         {
             return IByteReader.EndOfStream;
         }
-        return _bytes.Span[_pos];
+        return _array[pos];
     }
+
+    public readonly int Position => _pos;
+
+    public readonly ReadOnlySpan<byte> SliceFrom(int start) => Span[start.._pos];
 
     public bool StartsWith(Utf8Span span)
     {
-        if (span.Length > _bytes.Length - _pos)
+        if (span.Length > _end - _pos)
         {
             return false;
         }
-        return span.SequenceEqual(_bytes.Span.Slice(_pos, span.Length));
+        return span.SequenceEqual(Span.Slice(_pos, span.Length));
     }
 
     public Utf8Span LexUtf8Span(bool skipOnly, ScratchBuffer? scratch)
     {
-        var span = _bytes.Span;
+        var span = Span;
         int start = _pos;
         while (true)
         {
@@ -107,15 +137,31 @@ internal struct MemoryReader(ReadOnlyMemory<byte> bytes) : IByteReader
         }
     }
 
+    /// <summary>
+    /// The bytes that end the plain run of a JSON string: the closing quote, the start of an
+    /// escape sequence, and control characters, which are invalid inside strings.
+    /// </summary>
+    private static readonly SearchValues<byte> s_stringSpecialBytes = SearchValues.Create(
+        CreateStringSpecialBytes()
+    );
+
+    private static byte[] CreateStringSpecialBytes()
+    {
+        var bytes = new byte[0x22];
+        for (int i = 0; i < 0x20; i++)
+        {
+            bytes[i] = (byte)i;
+        }
+        bytes[0x20] = (byte)'"';
+        bytes[0x21] = (byte)'\\';
+        return bytes;
+    }
+
     private void SkipToEscape()
     {
-        var span = _bytes.Span.Slice(_pos);
-        var offset = 0;
-        while (offset < span.Length && !IsEscape(span[offset], includingControlChars: true))
-        {
-            offset++;
-        }
-        _pos += offset;
+        var span = Span.Slice(_pos);
+        var offset = span.IndexOfAny(s_stringSpecialBytes);
+        _pos += offset < 0 ? span.Length : offset;
     }
 
     /// <summary>
@@ -166,7 +212,7 @@ internal struct MemoryReader(ReadOnlyMemory<byte> bytes) : IByteReader
                 scratch.EnsureCapacity(reqLen);
                 var dest = scratch.BufferSpan[scratch.Count..];
                 int written = 0;
-                JsonReaderHelper.DecodeUnicodeEscape(_bytes.Span, dest, ref _pos, ref written);
+                JsonReaderHelper.DecodeUnicodeEscape(Span, dest, ref _pos, ref written);
                 scratch.Count += written;
                 break;
             }
@@ -184,10 +230,5 @@ internal struct MemoryReader(ReadOnlyMemory<byte> bytes) : IByteReader
                 scratch!.Add((byte)c);
             }
         }
-    }
-
-    private static bool IsEscape(byte b, bool includingControlChars)
-    {
-        return b == (byte)'"' || b == (byte)'\\' || (includingControlChars && (b < 0x20));
     }
 }

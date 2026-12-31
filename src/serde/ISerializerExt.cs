@@ -83,7 +83,9 @@ public static class ITypeSerializerExt
         }
         else
         {
-            serializeType.WriteValue(typeInfo, index, value, proxy);
+            // Not the generic virtual WriteValue<T>: in shared generic code, each call to it
+            // needs a runtime lookup.
+            proxy.SerializeAsField(serializeType, typeInfo, index, value);
         }
     }
 

@@ -12,6 +12,9 @@ partial class JsonDeserializer<TReader>
     {
         private readonly JsonDeserializer<TReader> _deserializer;
 
+        // The index of the field after the last one read, where the next field most likely is.
+        private int _expectedIndex;
+
         public DeType(JsonDeserializer<TReader> deserializer)
         {
             _deserializer = deserializer;
@@ -67,7 +70,13 @@ partial class JsonDeserializer<TReader>
             _deserializer.Reader.Advance();
             _deserializer._scratch.Clear();
             var span = _deserializer.Reader.LexUtf8Span(_deserializer._scratch);
-            var localIndex = serdeInfo.TryGetIndex(span);
+            var localIndex = serdeInfo is IHintedFieldLookup hinted
+                ? hinted.TryGetIndex(span, _expectedIndex)
+                : serdeInfo.TryGetIndex(span);
+            if (localIndex >= 0)
+            {
+                _expectedIndex = localIndex + 1;
+            }
             var errorName =
                 localIndex == ITypeDeserializer.IndexNotFound
                     ? Encoding.UTF8.GetString(span)

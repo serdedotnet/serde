@@ -212,6 +212,8 @@ partial class JsonSerializer
 
     private sealed class DictImpl(JsonSerializer serializer) : ITypeSerializer
     {
+        private readonly KeySerializer _keySerializer = new(serializer);
+
         public ISerializer WriteFieldStart(ISerdeInfo info, int index)
         {
             return GetSerializer(index);
@@ -228,7 +230,7 @@ partial class JsonSerializer
         }
 
         private ISerializer GetSerializer(int index) =>
-            index % 2 == 0 ? serializer._keySerializer : serializer;
+            index % 2 == 0 ? _keySerializer : serializer;
 
         public void WriteBool(ISerdeInfo typeInfo, int index, bool b) =>
             GetSerializer(index).WriteBool(b);
